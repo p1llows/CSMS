@@ -93,9 +93,22 @@ CREATE TABLE service_hours (
     recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Faculty Adviser Section Assignments
+CREATE TABLE faculty_adviser_sections (
+    id SERIAL PRIMARY KEY,
+    faculty_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    year_level INTEGER,
+    section VARCHAR(20) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE UNIQUE INDEX idx_faculty_adviser_sections_unique
+    ON faculty_adviser_sections (faculty_id, COALESCE(year_level, 0), LOWER(section));
+
 -- Create indexes for better performance
 CREATE INDEX idx_users_role ON users(role);
 CREATE INDEX idx_users_student_id ON users(student_id);
+CREATE INDEX idx_faculty_adviser_sections_faculty_id ON faculty_adviser_sections(faculty_id);
 CREATE INDEX idx_events_date ON events(event_date);
 CREATE INDEX idx_events_type ON events(type);
 CREATE INDEX idx_attendance_user_event ON attendance(user_id, event_id);
