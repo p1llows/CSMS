@@ -104,7 +104,7 @@ const StudentDashboard = ({ onNavigate }) => {
           <CardContent className="p-5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-muted-foreground">Hours Rendered</span>
-              <CheckCircle className="w-4 h-4 text-emerald-500/80" />
+              <CheckCircle className="w-4 h-4 text-muted-foreground/70" />
             </div>
             <p className="mt-3 text-3xl font-semibold tracking-tight tabular-nums text-foreground">
               {rendered}
@@ -133,7 +133,7 @@ const StudentDashboard = ({ onNavigate }) => {
           <CardContent className="p-5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-muted-foreground">Penalty Hours</span>
-              <AlertCircle className="w-4 h-4 text-rose-500/80" />
+              <AlertCircle className="w-4 h-4 text-muted-foreground/70" />
             </div>
             <p className="mt-3 text-3xl font-semibold tracking-tight tabular-nums text-foreground">
               {penalty}
@@ -147,7 +147,7 @@ const StudentDashboard = ({ onNavigate }) => {
           <CardContent className="p-5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-muted-foreground">Remaining Hours</span>
-              <Clock className="w-4 h-4 text-amber-500/80" />
+              <Clock className="w-4 h-4 text-muted-foreground/70" />
             </div>
             <p className="mt-3 text-3xl font-semibold tracking-tight tabular-nums text-foreground">
               {remaining}
