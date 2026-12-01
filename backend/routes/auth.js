@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const db = require('../config/database');
 const { loginSchema, userCreateSchema } = require('../utils/validation');
 const { authenticateToken } = require('../middleware/auth');
+const { getAdvisedSections } = require('../utils/adviserSections');
 
 const router = express.Router();
 
@@ -42,15 +43,19 @@ router.post('/login', async (req, res) => {
       maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
     });
 
+    const roleUpper = (user.role || '').toUpperCase();
+    const advisedSections = roleUpper === 'FACULTY' ? await getAdvisedSections(user.id) : [];
+
     // Map to frontend-expected shape while hiding password
     const mappedUser = {
       id: user.id,
       schoolId: user.student_id,
       name: [user.first_name, user.last_name].filter(Boolean).join(' ').trim(),
       email: user.email,
-      role: (user.role || '').toUpperCase(),
+      role: roleUpper,
       department: null,
       yearSection: user.section || null,
+      advisedSections,
     };
 
     res.json({ token, user: mappedUser });

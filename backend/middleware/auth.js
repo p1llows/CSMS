@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const db = require('../config/database');
+const { getAdvisedSections } = require('../utils/adviserSections');
 
 const authenticateToken = async (req, res, next) => {
   try {
@@ -30,15 +31,19 @@ const authenticateToken = async (req, res, next) => {
       return res.status(401).json({ error: 'User not found' });
     }
 
+    const roleUpper = (dbUser.role || '').toUpperCase();
+    const advisedSections = roleUpper === 'FACULTY' ? await getAdvisedSections(dbUser.id) : [];
+
     // Map to frontend-expected shape
     req.user = {
       id: dbUser.id,
       schoolId: dbUser.student_id,
       name: [dbUser.first_name, dbUser.last_name].filter(Boolean).join(' ').trim(),
       email: dbUser.email,
-      role: (dbUser.role || '').toUpperCase(),
+      role: roleUpper,
       department: null,
       yearSection: dbUser.section || null,
+      advisedSections,
     };
     next();
   } catch (error) {

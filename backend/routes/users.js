@@ -5,6 +5,7 @@ const XLSX = require('xlsx');
 const db = require('../config/database');
 const { authenticateToken, requireAdminOrFaculty, requireAdmin } = require('../middleware/auth');
 const { paginationSchema, userCreateSchema, userUpdateSchema } = require('../utils/validation');
+const { getAdvisedSections, getAdvisedSectionsMap, setAdvisedSections } = require('../utils/adviserSections');
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
@@ -126,6 +127,29 @@ router.post('/bulk-sync', authenticateToken, requireAdmin, upload.single('file')
   }
 });
 
+// Get distinct student year_level + section pairs (Admin/Faculty)
+router.get('/sections', authenticateToken, requireAdminOrFaculty, async (req, res) => {
+  try {
+    const result = await db.query(
+      `SELECT DISTINCT year_level, TRIM(section) AS section
+       FROM users
+       WHERE LOWER(role) = 'student'
+         AND section IS NOT NULL
+         AND TRIM(section) <> ''
+       ORDER BY year_level ASC NULLS LAST, section ASC`
+    );
+    res.json({
+      sections: result.rows.map((r) => ({
+        year_level: r.year_level ?? null,
+        section: r.section,
+      })),
+    });
+  } catch (error) {
+    console.error('Get sections error:', error);
+    res.status(500).json({ error: 'Failed to fetch sections' });
+  }
+});
+
 // Get users (Admin/Faculty only)
 router.get('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
   try {
@@ -163,22 +187,30 @@ router.get('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
     params.push(limit, offset);
 
     const result = await db.query(selectSql, params);
+    const facultyIds = result.rows
+      .filter((u) => (u.role || '').toLowerCase() === 'faculty')
+      .map((u) => u.id);
+    const advisedMap = await getAdvisedSectionsMap(facultyIds);
 
-    const mapped = result.rows.map(u => ({
-      id: u.id,
-      schoolId: u.student_id,
-      name: [u.first_name, u.last_name].filter(Boolean).join(' ').trim(),
-      email: u.email,
-      role: (u.role || '').toUpperCase(),
-      department: null,
-      yearLevel: u.year_level ?? null,
-      yearSection: u.section || null,
-      createdAt: u.created_at,
-      first_name: u.first_name,
-      last_name: u.last_name,
-      student_id: u.student_id,
-      section: u.section
-    }));
+    const mapped = result.rows.map(u => {
+      const roleUpper = (u.role || '').toUpperCase();
+      return {
+        id: u.id,
+        schoolId: u.student_id,
+        name: [u.first_name, u.last_name].filter(Boolean).join(' ').trim(),
+        email: u.email,
+        role: roleUpper,
+        department: null,
+        yearLevel: u.year_level ?? null,
+        yearSection: u.section || null,
+        advisedSections: roleUpper === 'FACULTY' ? (advisedMap.get(u.id) || []) : [],
+        createdAt: u.created_at,
+        first_name: u.first_name,
+        last_name: u.last_name,
+        student_id: u.student_id,
+        section: u.section
+      };
+    });
 
     res.json({
       users: mapped,
@@ -212,16 +244,20 @@ router.get('/:id', authenticateToken, requireAdminOrFaculty, async (req, res) =>
       return res.status(404).json({ error: 'User not found' });
     }
 
+    const roleUpper = (user.role || '').toUpperCase();
+    const advisedSections = roleUpper === 'FACULTY' ? await getAdvisedSections(user.id) : [];
+
     res.json({
       user: {
         id: user.id,
         schoolId: user.student_id,
         name: [user.first_name, user.last_name].filter(Boolean).join(' ').trim(),
         email: user.email,
-        role: (user.role || '').toUpperCase(),
+        role: roleUpper,
         department: null,
         yearLevel: user.year_level ?? null,
         yearSection: user.section || null,
+        advisedSections,
         createdAt: user.created_at
       }
     });
@@ -264,16 +300,22 @@ router.post('/', authenticateToken, requireAdmin, async (req, res) => {
     );
 
     const created = insertRes.rows[0];
+    const roleUpper = (created.role || '').toUpperCase();
+    const advisedSections =
+      roleUpper === 'FACULTY' && Array.isArray(input.advised_sections)
+        ? await setAdvisedSections(created.id, input.advised_sections)
+        : [];
 
     const mappedUser = {
       id: created.id,
       schoolId: created.student_id,
       name: [created.first_name, created.last_name].filter(Boolean).join(' ').trim(),
       email: created.email,
-      role: (created.role || '').toUpperCase(),
+      role: roleUpper,
       department: null,
       yearLevel: created.year_level ?? null,
       yearSection: created.section || null,
+      advisedSections,
       createdAt: created.created_at
     };
 
@@ -335,16 +377,25 @@ router.put('/:id', authenticateToken, requireAdmin, async (req, res) => {
       const existing = await db.query('SELECT * FROM users WHERE id = $1', [Number(id)]);
       if (existing.rows.length === 0) return res.status(404).json({ error: 'User not found' });
       const u = existing.rows[0];
+      const roleUpper = (u.role || '').toUpperCase();
+      let advisedSections = [];
+      if (roleUpper === 'FACULTY') {
+        advisedSections =
+          input.advised_sections !== undefined
+            ? await setAdvisedSections(u.id, input.advised_sections)
+            : await getAdvisedSections(u.id);
+      }
       return res.json({
         user: {
           id: u.id,
           schoolId: u.student_id,
           name: [u.first_name, u.last_name].filter(Boolean).join(' ').trim(),
           email: u.email,
-          role: (u.role || '').toUpperCase(),
+          role: roleUpper,
           department: null,
           yearLevel: u.year_level ?? null,
           yearSection: u.section || null,
+          advisedSections,
           createdAt: u.created_at
         }
       });
@@ -366,16 +417,28 @@ router.put('/:id', authenticateToken, requireAdmin, async (req, res) => {
     }
 
     const updated = result.rows[0];
+    const roleUpper = (updated.role || '').toUpperCase();
+    let advisedSections = [];
+    if (roleUpper === 'FACULTY') {
+      advisedSections =
+        input.advised_sections !== undefined
+          ? await setAdvisedSections(updated.id, input.advised_sections)
+          : await getAdvisedSections(updated.id);
+    } else if (input.role !== undefined) {
+      await setAdvisedSections(updated.id, []);
+    }
+
     res.json({
       user: {
         id: updated.id,
         schoolId: updated.student_id,
         name: [updated.first_name, updated.last_name].filter(Boolean).join(' ').trim(),
         email: updated.email,
-        role: (updated.role || '').toUpperCase(),
+        role: roleUpper,
         department: null,
         yearLevel: updated.year_level ?? null,
         yearSection: updated.section || null,
+        advisedSections,
         createdAt: updated.created_at
       }
     });

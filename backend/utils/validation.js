@@ -1,5 +1,10 @@
 const { z } = require('zod');
 
+const advisedSectionSchema = z.object({
+  year_level: z.coerce.number().int().min(1).max(10).nullable().optional(),
+  section: z.string().trim().min(1, 'Section is required')
+});
+
 // User validation schemas (aligned to DB schema fields)
 // We accept uppercase roles from the client but store lowercase in DB due to SQL CHECK constraint
 const userCreateSchema = z.object({
@@ -11,6 +16,7 @@ const userCreateSchema = z.object({
   role: z.enum(['ADMIN', 'FACULTY', 'STUDENT']),
   section: z.string().optional(),
   year_level: z.coerce.number().int().min(1).max(10).optional(),
+  advised_sections: z.array(advisedSectionSchema).optional(),
   password: z.string().min(6, 'Password must be at least 6 characters')
 });
 
@@ -22,6 +28,7 @@ const userUpdateSchema = z.object({
   role: z.enum(['ADMIN', 'FACULTY', 'STUDENT']).optional(),
   section: z.string().nullable().optional(),
   year_level: z.coerce.number().int().min(1).max(10).nullable().optional(),
+  advised_sections: z.array(advisedSectionSchema).optional(),
   student_id: z.string().optional(),
   password: z.string().min(6, 'Password must be at least 6 characters').optional()
 });
