@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { Search, Download, CheckCircle, XCircle, Eye, CheckSquare, ChevronDown, ChevronRight, Clock, Check, X } from 'lucide-react';
+import { Search, Download, CheckCircle, XCircle, Eye, CheckSquare, ChevronDown, ChevronRight, Clock, Check, X, Users } from 'lucide-react';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -22,7 +22,16 @@ const AttendanceManagement = () => {
   const [viewMode, setViewMode] = useState('list');
   const [studentsError, setStudentsError] = useState(null);
   const [yearFilter, setYearFilter] = useState('all'); // 'all' | '1' | '2' | '3' | '4'
+  const [showAllStudents, setShowAllStudents] = useState(false);
   const printRef = useRef(null);
+
+  const normalizedRole = (user?.role || '').toString().toUpperCase();
+  const isFacultyRole = normalizedRole === 'FACULTY';
+  const advisedSections = useMemo(
+    () => (isFacultyRole && Array.isArray(user?.advisedSections) ? user.advisedSections : []),
+    [isFacultyRole, user?.advisedSections]
+  );
+  const hasAdvisedSections = advisedSections.length > 0;
   const onPrint = () => {
     window.print();
   };
@@ -216,9 +225,27 @@ const AttendanceManagement = () => {
     return nameA.localeCompare(nameB);
   };
 
+  const visibleStudents = useMemo(() => {
+    if (!isFacultyRole || !hasAdvisedSections || showAllStudents) {
+      return students;
+    }
+    return students.filter((s) => {
+      const stuSec = (s.section || s.yearSection || '').toString().trim().toLowerCase();
+      const stuYear = s.yearLevel ?? s.year_level ?? null;
+      return advisedSections.some((adv) => {
+        const advSec = (adv.section || '').toString().trim().toLowerCase();
+        if (!advSec || advSec !== stuSec) return false;
+        if (adv.year_level != null && stuYear != null) {
+          return Number(adv.year_level) === Number(stuYear);
+        }
+        return true;
+      });
+    });
+  }, [students, isFacultyRole, hasAdvisedSections, showAllStudents, advisedSections]);
+
   const groupedSections = useMemo(() => {
     const groups = new Map();
-    for (const s of students) {
+    for (const s of visibleStudents) {
       const key = (s.section || 'Unassigned').toString();
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(s);
@@ -231,12 +258,12 @@ const AttendanceManagement = () => {
         return nameX.localeCompare(nameY);
       }) }));
     return result;
-  }, [students]);
+  }, [visibleStudents]);
 
   // Group by Year Level (1-4) first, then by Section; for Admin/Faculty views
   const groupedYearSections = useMemo(() => {
     const yearMap = new Map(); // year(string) -> Map<section, students[]>
-    for (const s of students) {
+    for (const s of visibleStudents) {
       const raw = (s.yearLevel ?? s.year_level ?? null);
       let yl = null;
       if (typeof raw === 'number') yl = raw;
@@ -268,7 +295,7 @@ const AttendanceManagement = () => {
       byYear.push({ year, sections, total });
     }
     return byYear;
-  }, [students]);
+  }, [visibleStudents]);
 
   const filteredGroupedSections = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -835,8 +862,28 @@ const AttendanceManagement = () => {
           <h2 className="text-2xl font-semibold tracking-tight text-foreground">
             {isStudentRole ? 'My Attendance' : 'Attendance Management'}
           </h2>
+          {isFacultyRole && hasAdvisedSections && !showAllStudents && (
+            <p className="text-xs text-muted-foreground mt-1">
+              Filtered to your advisee section{advisedSections.length > 1 ? 's' : ''}:{' '}
+              <span className="font-medium text-foreground">
+                {advisedSections.map((s) => (s.year_level ? `${s.year_level}-${s.section}` : s.section)).join(', ')}
+              </span>
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
+          {isFacultyRole && hasAdvisedSections && (
+            <Button
+              type="button"
+              variant={showAllStudents ? 'secondary' : 'outline'}
+              size="sm"
+              onClick={() => setShowAllStudents((prev) => !prev)}
+              className="rounded-full px-4 gap-2"
+            >
+              <Users className="w-3.5 h-3.5" />
+              {showAllStudents ? 'My Advisees Only' : 'View All Students'}
+            </Button>
+          )}
           {isAdminRole && (
             <>
               <Button onClick={onPrint} size="sm" className="rounded-full px-4 gap-2">
