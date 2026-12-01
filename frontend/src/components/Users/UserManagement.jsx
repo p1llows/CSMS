@@ -29,8 +29,12 @@ const initialForm = {
   role: 'STUDENT',
   year_level: '',
   section: '',
-  student_id: ''
+  student_id: '',
+  advised_sections: []
 };
+
+const formatSectionLabel = (s) => (s?.year_level ? `${s.year_level}-${s.section}` : s?.section || '');
+const getSectionKey = (s) => `${s?.year_level ?? ''}|${String(s?.section || '').trim().toLowerCase()}`;
 
 const UserManagement = () => {
   const { user } = useAuth();
@@ -48,7 +52,8 @@ const UserManagement = () => {
   // Edit modal state
   const [showEdit, setShowEdit] = useState(false);
   const [editUser, setEditUser] = useState(null);
-  const [editForm, setEditForm] = useState({ name: '', email: '', year_level: '', section: '' });
+  const [editForm, setEditForm] = useState({ name: '', email: '', year_level: '', section: '', advised_sections: [] });
+  const [availableSections, setAvailableSections] = useState([]);
   const [updating, setUpdating] = useState(false);
   const [updateError, setUpdateError] = useState(null);
   // Delete confirmation state
@@ -76,8 +81,18 @@ const UserManagement = () => {
   useEffect(() => {
     if (isAdmin) {
       fetchUsers();
+      fetchAvailableSections();
     }
   }, [isAdmin]);
+
+  const fetchAvailableSections = async () => {
+    try {
+      const res = await axios.get('/api/users/sections');
+      setAvailableSections(Array.isArray(res.data?.sections) ? res.data.sections : []);
+    } catch (err) {
+      console.error('Failed to fetch available sections:', err);
+    }
+  };
 
   const fetchUsers = async () => {
     try {
@@ -180,13 +195,17 @@ const UserManagement = () => {
       }
       if (!term) return true;
       const name = (u.name || `${u.first_name || ''} ${u.last_name || ''}`).toLowerCase();
+      const advisedText = Array.isArray(u.advisedSections)
+        ? u.advisedSections.map(formatSectionLabel).join(' ').toLowerCase()
+        : '';
       return (
         String(u.id).toLowerCase().includes(term) ||
         name.includes(term) ||
         (u.email || '').toLowerCase().includes(term) ||
         (u.role || '').toLowerCase().includes(term) ||
         String(u.yearLevel ?? u.year_level ?? '').toLowerCase().includes(term) ||
-        String(u.section || u.yearSection || '').toLowerCase().includes(term)
+        String(u.section || u.yearSection || '').toLowerCase().includes(term) ||
+        advisedText.includes(term)
       );
     });
     return [...base].sort((a, b) => Number(a.id) - Number(b.id));
@@ -226,6 +245,7 @@ const UserManagement = () => {
         role: (createForm.role || 'STUDENT').toUpperCase(),
         section: createForm.role === 'STUDENT' && createForm.section ? createForm.section : undefined,
         year_level: createForm.role === 'STUDENT' && createForm.year_level ? Number(createForm.year_level) : undefined,
+        advised_sections: createForm.role === 'FACULTY' ? createForm.advised_sections : undefined,
         password: createForm.password,
         student_id: createForm.role === 'STUDENT' && createForm.student_id ? createForm.student_id : undefined,
       };
@@ -253,11 +273,55 @@ const UserManagement = () => {
       name: (u.name || `${u.first_name || ''} ${u.last_name || ''}`).trim(),
       email: u.email || '',
       year_level: (u.yearLevel ?? u.year_level ?? '') || '',
-      section: (u.section ?? u.yearSection ?? '') || ''
+      section: (u.section ?? u.yearSection ?? '') || '',
+      advised_sections: Array.isArray(u.advisedSections) ? u.advisedSections : []
     });
     setShowEdit(true);
     setUpdateError(null);
   };
+
+  const toggleAdvisedSection = (currentList, sectionObj) => {
+    const targetKey = getSectionKey(sectionObj);
+    const exists = currentList.some((s) => getSectionKey(s) === targetKey);
+    if (exists) {
+      return currentList.filter((s) => getSectionKey(s) !== targetKey);
+    }
+    return [...currentList, { year_level: sectionObj.year_level ?? null, section: sectionObj.section }];
+  };
+
+  const renderAdvisedSectionsPicker = (selectedList, onChangeList) => (
+    <div className="sm:col-span-2 space-y-2">
+      <Label>Adviser Sections (optional)</Label>
+      {availableSections.length === 0 ? (
+        <p className="text-xs text-muted-foreground">No student sections found yet.</p>
+      ) : (
+        <div className="flex flex-wrap gap-2 rounded-lg border border-input bg-background p-2.5 max-h-36 overflow-y-auto">
+          {availableSections.map((sec) => {
+            const key = getSectionKey(sec);
+            const checked = selectedList.some((s) => getSectionKey(s) === key);
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => onChangeList(toggleAdvisedSection(selectedList, sec))}
+                aria-pressed={checked}
+                className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
+                  checked
+                    ? 'bg-primary text-primary-foreground border-primary'
+                    : 'bg-muted/50 text-muted-foreground border-border hover:text-foreground'
+                }`}
+              >
+                {formatSectionLabel(sec)}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <p className="text-[11px] text-muted-foreground">
+        Select the section(s) this faculty advises. Their attendance table will filter to these sections by default.
+      </p>
+    </div>
+  );
 
   const onEditChange = (e) => {
     const { name, value } = e.target;
@@ -277,9 +341,14 @@ const UserManagement = () => {
       const last_name = rest.join(' ') || '';
       const email = (editForm.email || '').trim();
 
+      const editRole = (editUser.role || '').toString().toUpperCase();
       const payload = {
-        year_level: editForm.year_level === '' ? null : Number(editForm.year_level),
-        section: editForm.section === '' ? null : editForm.section,
+        ...(editRole === 'FACULTY'
+          ? { advised_sections: editForm.advised_sections || [] }
+          : {
+              year_level: editForm.year_level === '' ? null : Number(editForm.year_level),
+              section: editForm.section === '' ? null : editForm.section,
+            }),
         ...(fullName ? { first_name, last_name } : {}),
         ...(email ? { email } : {})
       };
@@ -494,10 +563,16 @@ const UserManagement = () => {
                       </span>
                     </TableCell>
                     <TableCell className="tabular-nums text-muted-foreground">{yearLevel ?? '—'}</TableCell>
-                    <TableCell className="text-muted-foreground">{section || '—'}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {role === 'FACULTY'
+                        ? (u.advisedSections?.length
+                            ? u.advisedSections.map(formatSectionLabel).join(', ')
+                            : '—')
+                        : (section || '—')}
+                    </TableCell>
                     <TableCell className="text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
-                        {role === 'STUDENT' && (
+                        {(role === 'STUDENT' || role === 'FACULTY') && (
                           <Button
                             variant="ghost"
                             size="icon"
@@ -559,18 +634,26 @@ const UserManagement = () => {
                   <option value="STUDENT">Student</option>
                 </select>
               </div>
-              <div>
-                <Label>Year Level</Label>
-                <Input type="number" min="1" max="10" name="year_level" value={createForm.year_level} onChange={onCreateChange} placeholder="e.g. 1, 2, 3" disabled={createForm.role !== 'STUDENT'} />
-              </div>
-              <div>
-                <Label>Section</Label>
-                <Input name="section" value={createForm.section} onChange={onCreateChange} placeholder="e.g. A, B" disabled={createForm.role !== 'STUDENT'} />
-              </div>
-              <div className="sm:col-span-2">
-                <Label>School ID (optional)</Label>
-                <Input name="student_id" value={createForm.student_id} onChange={onCreateChange} placeholder="e.g. 2025-001" disabled={createForm.role !== 'STUDENT'} />
-              </div>
+              {createForm.role === 'FACULTY' ? (
+                renderAdvisedSectionsPicker(createForm.advised_sections, (nextList) =>
+                  setCreateForm((prev) => ({ ...prev, advised_sections: nextList }))
+                )
+              ) : (
+                <>
+                  <div>
+                    <Label>Year Level</Label>
+                    <Input type="number" min="1" max="10" name="year_level" value={createForm.year_level} onChange={onCreateChange} placeholder="e.g. 1, 2, 3" disabled={createForm.role !== 'STUDENT'} />
+                  </div>
+                  <div>
+                    <Label>Section</Label>
+                    <Input name="section" value={createForm.section} onChange={onCreateChange} placeholder="e.g. A, B" disabled={createForm.role !== 'STUDENT'} />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Label>School ID (optional)</Label>
+                    <Input name="student_id" value={createForm.student_id} onChange={onCreateChange} placeholder="e.g. 2025-001" disabled={createForm.role !== 'STUDENT'} />
+                  </div>
+                </>
+              )}
             </div>
             <DialogFooter>
               <Button type="button" variant="secondary" onClick={() => setShowCreate(false)}>Cancel</Button>
@@ -720,14 +803,22 @@ const UserManagement = () => {
               <Label>Email</Label>
               <Input type="email" value={editForm.email} onChange={(e) => setEditForm(prev => ({ ...prev, email: e.target.value }))} placeholder="name@example.com" />
             </div>
-            <div>
-              <Label>Year Level</Label>
-              <Input type="number" min="1" max="4" value={editForm.year_level} onChange={(e) => setEditForm(prev => ({ ...prev, year_level: e.target.value }))} />
-            </div>
-            <div>
-              <Label>Section</Label>
-              <Input value={editForm.section} onChange={(e) => setEditForm(prev => ({ ...prev, section: e.target.value }))} />
-            </div>
+            {(editUser?.role || '').toString().toUpperCase() === 'FACULTY' ? (
+              renderAdvisedSectionsPicker(editForm.advised_sections || [], (nextList) =>
+                setEditForm((prev) => ({ ...prev, advised_sections: nextList }))
+              )
+            ) : (
+              <>
+                <div>
+                  <Label>Year Level</Label>
+                  <Input type="number" min="1" max="4" value={editForm.year_level} onChange={(e) => setEditForm(prev => ({ ...prev, year_level: e.target.value }))} />
+                </div>
+                <div>
+                  <Label>Section</Label>
+                  <Input value={editForm.section} onChange={(e) => setEditForm(prev => ({ ...prev, section: e.target.value }))} />
+                </div>
+              </>
+            )}
             <DialogFooter>
               <Button type="button" variant="secondary" onClick={() => setShowEdit(false)}>Cancel</Button>
               <Button type="submit" disabled={updating}>{updating ? 'Saving...' : 'Save Changes'}</Button>
