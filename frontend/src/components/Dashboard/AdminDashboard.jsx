@@ -9,7 +9,7 @@ import {
   Plus,
 } from 'lucide-react';
 import React, { useState, useEffect, useMemo } from 'react';
-import { Area, AreaChart, CartesianGrid, XAxis } from 'recharts';
+import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -76,11 +76,11 @@ const AdminDashboard = ({ onNavigate }) => {
       range === 'all'
         ? attendanceSeries
         : attendanceSeries.filter((item) => {
-            const days = range === '30d' ? 30 : 90;
-            const cutoff = new Date();
-            cutoff.setDate(cutoff.getDate() - days);
-            return new Date(item.event_date) >= cutoff;
-          });
+          const days = range === '30d' ? 30 : 90;
+          const cutoff = new Date();
+          cutoff.setDate(cutoff.getDate() - days);
+          return new Date(item.event_date) >= cutoff;
+        });
     return base.map((ev) => ({
       ...ev,
       dateLabel: new Date(ev.event_date).toLocaleDateString(undefined, {
@@ -238,7 +238,10 @@ const AdminDashboard = ({ onNavigate }) => {
 
           {filteredSeries.length > 0 ? (
             <ChartContainer config={chartConfig} className="aspect-auto h-[240px] w-full">
-              <AreaChart data={filteredSeries}>
+              <AreaChart
+                data={filteredSeries}
+                margin={{ top: 2, right: 12, left: 12, bottom: 0 }}
+              >
                 <defs>
                   <linearGradient id="fillPresent" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="var(--color-present)" stopOpacity={0.65} />
@@ -249,13 +252,19 @@ const AdminDashboard = ({ onNavigate }) => {
                     <stop offset="95%" stopColor="var(--color-absent)" stopOpacity={0.05} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid vertical={false} />
+                <CartesianGrid vertical={false} syncWithTicks />
                 <XAxis
                   dataKey="dateLabel"
                   tickLine={false}
                   axisLine={false}
                   tickMargin={8}
                   minTickGap={24}
+                />
+                <YAxis
+                  hide
+                  domain={[0, 'dataMax']}
+                  allowDecimals={false}
+                  padding={{ top: 16, bottom: 12 }}
                 />
                 <ChartTooltip
                   cursor={false}
@@ -410,13 +419,12 @@ const AdminDashboard = ({ onNavigate }) => {
                         {task.hours_offered}h
                       </span>
                       <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                          task.status === 'open'
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${task.status === 'open'
                             ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
                             : task.status === 'in_progress'
-                            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
-                            : 'bg-muted text-muted-foreground'
-                        }`}
+                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+                              : 'bg-muted text-muted-foreground'
+                          }`}
                       >
                         {task.status}
                       </span>
