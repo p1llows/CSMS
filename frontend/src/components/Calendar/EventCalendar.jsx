@@ -84,7 +84,8 @@ const EventCalendar = () => {
       penaltyHours: 10,
       deductionHours: 0,
       isMandatory: true,
-      isMultiSession: true
+      isMultiSession: true,
+      allowHalfCredit: false
     });
     const [submitLoading, setSubmitLoading] = useState(false);
     const [submitError, setSubmitError] = useState('');
@@ -93,6 +94,7 @@ const EventCalendar = () => {
       if (editingEvent) {
         const eventDateStr = format(parseLocalDate(editingEvent.event_date), 'yyyy-MM-dd');
         const displayType = editingEvent.type === 'FRC' ? 'FRC' : 'Events';
+        const isMulti = editingEvent.is_multi_session ?? (displayType !== 'FRC');
         const base = {
           name: editingEvent.name,
           type: displayType,
@@ -104,9 +106,10 @@ const EventCalendar = () => {
           penaltyHours: editingEvent.penalty_hours || 0,
           deductionHours: editingEvent.deduction_hours || 0,
           isMandatory: editingEvent.is_mandatory ?? true,
-          isMultiSession: editingEvent.is_multi_session ?? (displayType !== 'FRC')
+          isMultiSession: isMulti,
+          allowHalfCredit: isMulti && Boolean(editingEvent.allow_half_credit)
         };
-        setFormData(displayType === 'FRC' ? { ...base, name: eventDateStr, isMultiSession: false } : base);
+        setFormData(displayType === 'FRC' ? { ...base, name: eventDateStr, isMultiSession: false, allowHalfCredit: false } : base);
       }
     }, [editingEvent]);
 
@@ -148,65 +151,66 @@ const EventCalendar = () => {
 
     return (
       <Dialog open={showEventModal} onOpenChange={(open) => { setShowEventModal(open); if (!open) setEditingEvent(null); }}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editingEvent ? 'Edit Event' : 'Create New Event'}</DialogTitle>
             <DialogDescription>Fill out the details below and save to {editingEvent ? 'update' : 'create'} the event.</DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <Label className="mb-1 inline-block">Event Name</Label>
-              <Input
-                type="text"
-                value={formData.name}
-                onChange={(e) => setFormData({...formData, name: e.target.value})}
-                required
-              />
-            </div>
+          <form onSubmit={handleSubmit} className="space-y-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2">
+                <Label className="mb-1 inline-block">Event Name</Label>
+                <Input
+                  type="text"
+                  value={formData.name}
+                  onChange={(e) => setFormData({...formData, name: e.target.value})}
+                  required
+                />
+              </div>
 
-            <div>
-              <Label className="mb-1 inline-block">Type</Label>
-              <Select
-                value={formData.type}
-                onValueChange={(nextType) => {
-                  const defaultPenalty = nextType === 'FRC' ? 3 : 10;
-                  const nextName = nextType === 'FRC' ? formData.eventDate : formData.name;
-                  setFormData({
-                    ...formData,
-                    type: nextType,
-                    penaltyHours: formData.isMandatory ? defaultPenalty : 0,
-                    isMultiSession: nextType !== 'FRC',
-                    name: nextName
-                  });
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select type" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Events">Events</SelectItem>
-                  <SelectItem value="FRC">FRC</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+              <div>
+                <Label className="mb-1 inline-block">Type</Label>
+                <Select
+                  value={formData.type}
+                  onValueChange={(nextType) => {
+                    const defaultPenalty = nextType === 'FRC' ? 3 : 10;
+                    const nextName = nextType === 'FRC' ? formData.eventDate : formData.name;
+                    setFormData({
+                      ...formData,
+                      type: nextType,
+                      penaltyHours: formData.isMandatory ? defaultPenalty : 0,
+                      isMultiSession: nextType !== 'FRC',
+                      allowHalfCredit: nextType !== 'FRC' ? formData.allowHalfCredit : false,
+                      name: nextName
+                    });
+                  }}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select type" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Events">Events</SelectItem>
+                    <SelectItem value="FRC">FRC</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
 
-            <div>
-              <Label className="mb-1 inline-block">Date</Label>
-              <Input
-                type="date"
-                value={formData.eventDate}
-                onChange={(e) => {
-                  const newDate = e.target.value;
-                  if (formData.type === 'FRC') {
-                    setFormData({ ...formData, eventDate: newDate, name: newDate });
-                  } else {
-                    setFormData({ ...formData, eventDate: newDate });
-                  }
-                }}
-              />
-            </div>
+              <div>
+                <Label className="mb-1 inline-block">Date</Label>
+                <Input
+                  type="date"
+                  value={formData.eventDate}
+                  onChange={(e) => {
+                    const newDate = e.target.value;
+                    if (formData.type === 'FRC') {
+                      setFormData({ ...formData, eventDate: newDate, name: newDate });
+                    } else {
+                      setFormData({ ...formData, eventDate: newDate });
+                    }
+                  }}
+                />
+              </div>
 
-            <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label className="mb-1 inline-block">Start Time (optional)</Label>
                 <Input
@@ -215,6 +219,7 @@ const EventCalendar = () => {
                   onChange={(e) => setFormData({...formData, startTime: e.target.value})}
                 />
               </div>
+
               <div>
                 <Label className="mb-1 inline-block">End Time (optional)</Label>
                 <Input
@@ -223,88 +228,123 @@ const EventCalendar = () => {
                   onChange={(e) => setFormData({...formData, endTime: e.target.value})}
                 />
               </div>
-            </div>
 
-            <div>
-              <Label className="mb-1 inline-block">Location</Label>
-              <Input
-                type="text"
-                value={formData.location}
-                onChange={(e) => setFormData({...formData, location: e.target.value})}
-              />
-            </div>
-
-            <div>
-              <Label className="mb-1 inline-block">Description</Label>
-              <textarea
-                className="w-full border border-input bg-background text-foreground rounded-md px-3 py-2"
-                rows="3"
-                value={formData.description}
-                onChange={(e) => setFormData({...formData, description: e.target.value})}
-              />
-            </div>
-
-            {formData.type === 'Events' && (
-              <div>
-                <Label className="mb-1 inline-block">Attendance Format</Label>
-                <Select
-                  value={formData.isMultiSession ? 'four_session' : 'single'}
-                  onValueChange={(val) => setFormData({ ...formData, isMultiSession: val === 'four_session' })}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="four_session">4-Session (AM/PM In &amp; Out)</SelectItem>
-                    <SelectItem value="single">Single Session (Present / Absent)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-
-            <div className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                id="mandatory"
-                checked={formData.isMandatory}
-                onChange={(e) => {
-                  const checked = e.target.checked;
-                  setFormData({
-                    ...formData,
-                    isMandatory: checked,
-                    penaltyHours: checked ? (formData.penaltyHours || (formData.type === 'FRC' ? 3 : 10)) : 0,
-                    deductionHours: checked ? 0 : (formData.deductionHours || 0)
-                  });
-                }}
-                className="h-4 w-4"
-              />
-              <Label htmlFor="mandatory">Mandatory Event</Label>
-            </div>
-
-            {formData.isMandatory ? (
-              <div>
-                <Label className="mb-1 inline-block">Penalty Hours (for absence)</Label>
+              <div className="sm:col-span-2">
+                <Label className="mb-1 inline-block">Location</Label>
                 <Input
-                  type="number"
-                  min="0"
-                  value={formData.penaltyHours}
-                  onChange={(e) => setFormData({ ...formData, penaltyHours: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                  type="text"
+                  value={formData.location}
+                  onChange={(e) => setFormData({...formData, location: e.target.value})}
                 />
               </div>
-            ) : (
-              <div>
-                <Label className="mb-1 inline-block">Penalty Deduction Hours (if present)</Label>
-                <Input
-                  type="number"
-                  min="0"
-                  value={formData.deductionHours}
-                  onChange={(e) => setFormData({ ...formData, deductionHours: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+
+              <div className="sm:col-span-2">
+                <Label className="mb-1 inline-block">Description</Label>
+                <textarea
+                  className="w-full border border-input bg-background text-foreground rounded-md px-3 py-2 text-sm"
+                  rows="2"
+                  value={formData.description}
+                  onChange={(e) => setFormData({...formData, description: e.target.value})}
                 />
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Optional event: attending deducts from penalty hours; absence adds no penalty.
-                </p>
               </div>
-            )}
+
+              {formData.type === 'Events' && (
+                <div>
+                  <Label className="mb-1 inline-block">Attendance Format</Label>
+                  <Select
+                    value={formData.isMultiSession ? 'four_session' : 'single'}
+                    onValueChange={(val) => {
+                      const nextMulti = val === 'four_session';
+                      setFormData({
+                        ...formData,
+                        isMultiSession: nextMulti,
+                        allowHalfCredit: nextMulti ? formData.allowHalfCredit : false
+                      });
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="four_session">4-Session (AM/PM In &amp; Out)</SelectItem>
+                      <SelectItem value="single">Single Session (Present / Absent)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              <div className={formData.type === 'Events' ? '' : 'sm:col-span-2'}>
+                {formData.isMandatory ? (
+                  <>
+                    <Label className="mb-1 inline-block">Penalty Hours (for absence)</Label>
+                    <Input
+                      type="number"
+                      min="0"
+                      value={formData.penaltyHours}
+                      onChange={(e) => setFormData({ ...formData, penaltyHours: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <Label className="mb-1 inline-block">Penalty Deduction Hours (if present)</Label>
+                    <Input
+                      type="number"
+                      min="0"
+                      value={formData.deductionHours}
+                      onChange={(e) => setFormData({ ...formData, deductionHours: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                    />
+                  </>
+                )}
+              </div>
+
+              <div className="sm:col-span-2 rounded-lg border border-border/60 bg-muted/35 p-3 space-y-2">
+                <div className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    id="mandatory"
+                    checked={formData.isMandatory}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setFormData({
+                        ...formData,
+                        isMandatory: checked,
+                        penaltyHours: checked ? (formData.penaltyHours || (formData.type === 'FRC' ? 3 : 10)) : 0,
+                        deductionHours: checked ? 0 : (formData.deductionHours || 0)
+                      });
+                    }}
+                    className="h-4 w-4 mt-0.5"
+                  />
+                  <div>
+                    <Label htmlFor="mandatory" className="cursor-pointer">Mandatory Event</Label>
+                    {!formData.isMandatory && (
+                      <p className="text-[11px] text-muted-foreground">
+                        Optional: attending deducts from penalty hours; absence adds no penalty.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {formData.type === 'Events' && formData.isMultiSession && (
+                  <div className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      id="allowHalfCredit"
+                      checked={formData.allowHalfCredit}
+                      onChange={(e) => setFormData({ ...formData, allowHalfCredit: e.target.checked })}
+                      className="h-4 w-4 mt-0.5"
+                    />
+                    <div>
+                      <Label htmlFor="allowHalfCredit" className="cursor-pointer">
+                        Allow Half-Day Credit
+                      </Label>
+                      <p className="text-[11px] text-muted-foreground">
+                        Completing either full Morning (AM In &amp; Out) or full Afternoon (PM In &amp; Out) halves the penalty.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
 
             {submitError && (
               <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded p-2">
@@ -604,6 +644,7 @@ const EventCalendar = () => {
                           ) : Number(event.penalty_hours || 0) > 0 && (
                             <div className="text-xs text-rose-600 dark:text-rose-400 font-medium tabular-nums">
                               Penalty: {event.penalty_hours}h
+                              {event.is_multi_session && event.allow_half_credit ? ' (½ day credit)' : ''}
                             </div>
                           )}
                         </div>
@@ -788,7 +829,7 @@ const EventCalendar = () => {
                                 </span>
                               ) : Number(e.penalty_hours || 0) > 0 && (
                                 <span className="text-[11px] text-rose-600 dark:text-rose-400 font-medium tabular-nums">
-                                  {e.penalty_hours}h
+                                  {e.penalty_hours}h{e.is_multi_session && e.allow_half_credit ? ' · ½' : ''}
                                 </span>
                               )}
                             </div>
