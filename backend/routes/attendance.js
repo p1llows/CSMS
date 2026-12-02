@@ -138,8 +138,12 @@ router.post('/', authenticateToken, async (req, res) => {
       return res.status(400).json({ error: 'Missing eventId or userId' });
     }
 
-    const evRes = await db.query('SELECT type FROM events WHERE id = $1', [event_id]);
-    const evType = (evRes.rows[0]?.type || '').toString().toUpperCase();
+    const evRes = await db.query('SELECT type, is_multi_session FROM events WHERE id = $1', [event_id]);
+    const ev = evRes.rows[0];
+    const evType = (ev?.type || '').toString().toUpperCase();
+    const isMultiSession = ev?.is_multi_session !== undefined && ev?.is_multi_session !== null
+      ? Boolean(ev.is_multi_session)
+      : evType !== 'FRC';
     const hasSessionPayload = [am_in, am_out, pm_in, pm_out].some(v => typeof v === 'boolean');
 
     let finalAmIn = false;
@@ -148,13 +152,13 @@ router.post('/', authenticateToken, async (req, res) => {
     let finalPmOut = false;
     let normalizedStatus = (status || '').toString().toLowerCase() === 'present' ? 'present' : 'absent';
 
-    if (evType !== 'FRC' && hasSessionPayload) {
+    if (isMultiSession && hasSessionPayload) {
       finalAmIn = Boolean(am_in);
       finalAmOut = Boolean(am_out);
       finalPmIn = Boolean(pm_in);
       finalPmOut = Boolean(pm_out);
       normalizedStatus = (finalAmIn && finalAmOut && finalPmIn && finalPmOut) ? 'present' : 'absent';
-    } else if (evType !== 'FRC') {
+    } else if (isMultiSession) {
       finalAmIn = normalizedStatus === 'present';
       finalAmOut = normalizedStatus === 'present';
       finalPmIn = normalizedStatus === 'present';
@@ -411,7 +415,7 @@ router.get('/bulk', authenticateToken, requireAdminOrFaculty, async (req, res) =
 
     const eventWhere = eventConds.length > 0 ? `WHERE ${eventConds.join(' AND ')}` : '';
     const eventsRes = await db.query(`
-      SELECT id, name, type, event_date, penalty_hours
+      SELECT id, name, type, event_date, penalty_hours, deduction_hours, is_mandatory, is_multi_session
       FROM events
       ${eventWhere}
       ORDER BY event_date ASC

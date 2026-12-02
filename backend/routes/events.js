@@ -41,7 +41,9 @@ function mapEvent(e) {
     location: e.location || '',
     description: e.description || '',
     penalty_hours: e.penalty_hours ?? 0,
-    is_mandatory: e.is_mandatory ?? true
+    deduction_hours: e.deduction_hours ?? 0,
+    is_mandatory: e.is_mandatory ?? true,
+    is_multi_session: e.is_multi_session ?? ((e.type || '').toUpperCase() !== 'FRC')
   };
 }
 
@@ -149,9 +151,19 @@ router.post('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
     const startTime = eventData.startTime ? (eventData.startTime.length === 5 ? `${eventData.startTime}:00` : eventData.startTime) : null;
     const endTime = eventData.endTime ? (eventData.endTime.length === 5 ? `${eventData.endTime}:00` : eventData.endTime) : null;
 
+    const isMandatory = eventData.isMandatory ?? eventData.is_mandatory ?? true;
+    const isFrc = (eventData.type || '').toString().toUpperCase() === 'FRC';
+    const isMultiSession = isFrc ? false : Boolean(eventData.isMultiSession ?? eventData.is_multi_session ?? true);
+    const penaltyHours = isMandatory
+      ? Math.max(0, Number(eventData.penaltyHours ?? eventData.penalty_hours ?? 0) || 0)
+      : 0;
+    const deductionHours = !isMandatory
+      ? Math.max(0, Number(eventData.deductionHours ?? eventData.deduction_hours ?? 0) || 0)
+      : 0;
+
     const insertSql = `
-      INSERT INTO events (name, type, description, event_date, start_time, end_time, location, penalty_hours, is_mandatory, created_by)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      INSERT INTO events (name, type, description, event_date, start_time, end_time, location, penalty_hours, deduction_hours, is_mandatory, is_multi_session, created_by)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
       RETURNING *
     `;
 
@@ -163,8 +175,10 @@ router.post('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
       startTime,
       endTime,
       eventData.location || null,
-      eventData.penaltyHours ?? eventData.penalty_hours ?? 0,
-      eventData.isMandatory ?? eventData.is_mandatory ?? true,
+      penaltyHours,
+      deductionHours,
+      isMandatory,
+      isMultiSession,
       req.user.id || null
     ]);
 
@@ -227,15 +241,34 @@ router.put('/:id', authenticateToken, requireAdminOrFaculty, async (req, res) =>
       updates.push(`location = $${paramIdx++}`);
       params.push(eventData.location);
     }
-    const penaltyHours = eventData.penaltyHours !== undefined ? eventData.penaltyHours : eventData.penalty_hours;
-    if (penaltyHours !== undefined) {
-      updates.push(`penalty_hours = $${paramIdx++}`);
-      params.push(penaltyHours);
-    }
     const isMandatory = eventData.isMandatory !== undefined ? eventData.isMandatory : eventData.is_mandatory;
     if (isMandatory !== undefined) {
       updates.push(`is_mandatory = $${paramIdx++}`);
-      params.push(isMandatory);
+      params.push(Boolean(isMandatory));
+    }
+    const penaltyHours = eventData.penaltyHours !== undefined ? eventData.penaltyHours : eventData.penalty_hours;
+    if (isMandatory === false) {
+      updates.push(`penalty_hours = $${paramIdx++}`);
+      params.push(0);
+    } else if (penaltyHours !== undefined) {
+      updates.push(`penalty_hours = $${paramIdx++}`);
+      params.push(Math.max(0, Number(penaltyHours) || 0));
+    }
+    const deductionHours = eventData.deductionHours !== undefined ? eventData.deductionHours : eventData.deduction_hours;
+    if (isMandatory === true) {
+      updates.push(`deduction_hours = $${paramIdx++}`);
+      params.push(0);
+    } else if (deductionHours !== undefined) {
+      updates.push(`deduction_hours = $${paramIdx++}`);
+      params.push(Math.max(0, Number(deductionHours) || 0));
+    }
+    const isMultiSession = eventData.isMultiSession !== undefined ? eventData.isMultiSession : eventData.is_multi_session;
+    if ((eventData.type || '').toString().toUpperCase() === 'FRC') {
+      updates.push(`is_multi_session = $${paramIdx++}`);
+      params.push(false);
+    } else if (isMultiSession !== undefined) {
+      updates.push(`is_multi_session = $${paramIdx++}`);
+      params.push(Boolean(isMultiSession));
     }
 
     if (updates.length === 0) {
