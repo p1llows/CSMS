@@ -67,7 +67,10 @@ const AttendanceManagement = () => {
     { key: 'pm_in', label: 'PM In' },
     { key: 'pm_out', label: 'PM Out' },
   ];
-  const isMultiSessionEvent = (ev) => (ev?.type || '').toString().toUpperCase() !== 'FRC';
+  const isMultiSessionEvent = (ev) =>
+    ev?.is_multi_session !== undefined && ev?.is_multi_session !== null
+      ? Boolean(ev.is_multi_session)
+      : (ev?.type || '').toString().toUpperCase() !== 'FRC';
   const toggleExpandEvent = (eventId) => {
     setExpandedEventIds((prev) => ({ ...prev, [eventId]: !prev[eventId] }));
   };
@@ -145,12 +148,17 @@ const AttendanceManagement = () => {
       const recorded = attendanceMap.get(key);
       if (!recorded && isUpcomingEvent(ev)) continue;
       const status = (recorded?.status || 'absent').toLowerCase();
-      if (status === 'absent') {
+      if (ev.is_mandatory === false) {
+        if (status === 'present') {
+          const ded = Number(ev.deduction_hours || 0);
+          total -= isNaN(ded) ? 0 : ded;
+        }
+      } else if (status === 'absent') {
         const pen = Number(ev.penalty_hours || 0);
         total += isNaN(pen) ? 0 : pen;
       }
     }
-    return total;
+    return Math.max(0, total);
   };
 
   const fetchStudents = async () => {
@@ -694,10 +702,10 @@ const AttendanceManagement = () => {
       ? filteredListSections.length === 0
       : sectionsForAdmin.length === 0;
     const hasExpandedOther =
-      eventTypeFilter !== 'FRC' && otherEventsSorted.some((ev) => Boolean(expandedEventIds[ev.id]));
+      eventTypeFilter !== 'FRC' && otherEventsSorted.some((ev) => isMultiSessionEvent(ev) && Boolean(expandedEventIds[ev.id]));
     const frcColSpan = frcEventsSorted.length;
     const otherColSpan = otherEventsSorted.reduce(
-      (sum, ev) => sum + (expandedEventIds[ev.id] ? 4 : 1),
+      (sum, ev) => sum + (isMultiSessionEvent(ev) && expandedEventIds[ev.id] ? 4 : 1),
       0
     );
 
@@ -749,34 +757,53 @@ const AttendanceManagement = () => {
                       <span className="text-[10px] text-muted-foreground tabular-nums">
                         {new Date(event.event_date).toLocaleDateString()}
                       </span>
-                      <span className="text-[10px] text-rose-600 dark:text-rose-400 font-semibold tabular-nums">
-                        {Number(event.penalty_hours || 0)}h
-                      </span>
+                      {event.is_mandatory === false ? (
+                        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold tabular-nums">
+                          {Number(event.deduction_hours || 0) > 0 ? `-${Number(event.deduction_hours)}h` : 'Optional'}
+                        </span>
+                      ) : (
+                        <span className="text-[10px] text-rose-600 dark:text-rose-400 font-semibold tabular-nums">
+                          {Number(event.penalty_hours || 0)}h
+                        </span>
+                      )}
                     </div>
                   </th>
                 ))}
                 {eventTypeFilter !== 'FRC' && otherEventsSorted.map((event) => {
-                  const isExpanded = Boolean(expandedEventIds[event.id]);
+                  const isMulti = isMultiSessionEvent(event);
+                  const isExpanded = isMulti && Boolean(expandedEventIds[event.id]);
                   return (
                     <th
                       key={`${modePrefix}-evt-${event.id}`}
                       colSpan={isExpanded ? 4 : 1}
                       rowSpan={hasExpandedOther && !isExpanded ? 2 : 1}
-                      onClick={() => toggleExpandEvent(event.id)}
-                      title={`${event.name} — ${isExpanded ? 'Click to collapse sessions' : 'Click to expand 4 sessions'}`}
-                      className="px-2 py-1.5 text-center text-[10px] font-medium text-muted-foreground uppercase tracking-wider min-w-[96px] border-r border-border/30 cursor-pointer hover:bg-accent transition-colors"
+                      onClick={isMulti ? () => toggleExpandEvent(event.id) : undefined}
+                      title={
+                        isMulti
+                          ? `${event.name} — ${isExpanded ? 'Click to collapse sessions' : 'Click to expand 4 sessions'}`
+                          : `${event.name} — Single session`
+                      }
+                      className={`px-2 py-1.5 text-center text-[10px] font-medium text-muted-foreground uppercase tracking-wider min-w-[96px] border-r border-border/30 ${
+                        isMulti ? 'cursor-pointer hover:bg-accent transition-colors' : ''
+                      }`}
                     >
                       <div className="flex flex-col items-center gap-0.5">
                         <span className="inline-flex items-center gap-1 text-foreground font-medium">
                           <span className="truncate max-w-[140px]">{event.name}</span>
-                          <span className="text-[10px] text-primary">{isExpanded ? '▾' : '▸'}</span>
+                          {isMulti && <span className="text-[10px] text-primary">{isExpanded ? '▾' : '▸'}</span>}
                         </span>
                         <span className="text-[10px] text-muted-foreground tabular-nums">
                           {new Date(event.event_date).toLocaleDateString()}
                         </span>
-                        <span className="text-[10px] text-rose-600 dark:text-rose-400 font-semibold tabular-nums">
-                          {Number(event.penalty_hours || 0)}h
-                        </span>
+                        {event.is_mandatory === false ? (
+                          <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold tabular-nums">
+                            {Number(event.deduction_hours || 0) > 0 ? `-${Number(event.deduction_hours)}h` : 'Optional'}
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-rose-600 dark:text-rose-400 font-semibold tabular-nums">
+                            {Number(event.penalty_hours || 0)}h
+                          </span>
+                        )}
                       </div>
                     </th>
                   );
@@ -785,7 +812,7 @@ const AttendanceManagement = () => {
               {hasExpandedOther && (
                 <tr className="border-t border-border/50 bg-muted/25">
                   {otherEventsSorted.map((event) =>
-                    expandedEventIds[event.id]
+                    isMultiSessionEvent(event) && expandedEventIds[event.id]
                       ? SESSION_SLOTS.map((slot) => (
                           <th
                             key={`${modePrefix}-sub-${event.id}-${slot.key}`}
@@ -1018,13 +1045,21 @@ const AttendanceManagement = () => {
                   const status = upcomingUnrecorded
                     ? 'upcoming'
                     : (rec?.status || 'absent').toLowerCase();
-                  if (status === 'present') presentCount += 1;
+                  if (status === 'present') {
+                    presentCount += 1;
+                    if (ev.is_mandatory === false) {
+                      totalPenalty -= Number(ev.deduction_hours || 0);
+                    }
+                  }
                   if (status === 'absent') {
                     absentCount += 1;
-                    totalPenalty += Number(ev.penalty_hours || 0);
+                    if (ev.is_mandatory !== false) {
+                      totalPenalty += Number(ev.penalty_hours || 0);
+                    }
                   }
                   return { ev, rec, isMulti, upcomingUnrecorded, status };
                 });
+                totalPenalty = Math.max(0, totalPenalty);
 
                 const filteredCards = enriched.filter(({ ev, status }) => {
                   if (term) {
@@ -1094,8 +1129,27 @@ const AttendanceManagement = () => {
                               ? 'border-l-rose-500'
                               : 'border-l-muted-foreground/40';
                           const penHours = Number(ev.penalty_hours || 0);
-                          const penaltyTag =
-                            status === 'absent'
+                          const dedHours = Number(ev.deduction_hours || 0);
+                          const isOptional = ev.is_mandatory === false;
+                          const penaltyTag = isOptional
+                            ? status === 'present'
+                              ? (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                                  -{dedHours}h deduction
+                                </span>
+                              )
+                              : status === 'absent'
+                              ? (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums bg-muted text-muted-foreground">
+                                  0h penalty
+                                </span>
+                              )
+                              : (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                                  -{dedHours}h if attended
+                                </span>
+                              )
+                            : status === 'absent'
                               ? (
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums bg-rose-500/15 text-rose-600 dark:text-rose-400">
                                   +{penHours}h penalty
