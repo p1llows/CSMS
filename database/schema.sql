@@ -30,6 +30,7 @@ CREATE TABLE events (
     deduction_hours INTEGER NOT NULL DEFAULT 0,
     is_mandatory BOOLEAN DEFAULT true,
     is_multi_session BOOLEAN NOT NULL DEFAULT true,
+    allow_half_credit BOOLEAN NOT NULL DEFAULT false,
     created_by INTEGER REFERENCES users(id),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
