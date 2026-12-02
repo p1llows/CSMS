@@ -1,6 +1,7 @@
 const express = require('express');
 const db = require('../config/database');
 const { authenticateToken } = require('../middleware/auth');
+const { computeEventPenaltyDelta } = require('../utils/eventPenalty');
 
 const router = express.Router();
 
@@ -63,16 +64,31 @@ router.get('/', authenticateToken, async (req, res) => {
         db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE LOWER(type) = 'penalty'`),
         db.query(`SELECT id FROM users WHERE LOWER(role) = 'student'`),
         db.query(`
-          SELECT e.id, e.penalty_hours, e.deduction_hours, COALESCE(e.is_mandatory, true) AS is_mandatory,
-                 ARRAY_AGG(a.user_id) FILTER (WHERE a.user_id IS NOT NULL) AS present_user_ids
+          SELECT e.id, e.type, e.penalty_hours, e.deduction_hours,
+                 COALESCE(e.is_mandatory, true) AS is_mandatory,
+                 COALESCE(e.is_multi_session, true) AS is_multi_session,
+                 COALESCE(e.allow_half_credit, false) AS allow_half_credit,
+                 COALESCE(
+                   json_agg(
+                     json_build_object(
+                       'user_id', a.user_id,
+                       'status', a.status,
+                       'am_in', a.am_in,
+                       'am_out', a.am_out,
+                       'pm_in', a.pm_in,
+                       'pm_out', a.pm_out
+                     )
+                   ) FILTER (WHERE a.user_id IS NOT NULL),
+                   '[]'::json
+                 ) AS attendance_records
           FROM events e
-          LEFT JOIN attendance a ON e.id = a.event_id AND LOWER(a.status) = 'present'
+          LEFT JOIN attendance a ON e.id = a.event_id
           WHERE (
             (COALESCE(e.is_mandatory, true) = true AND e.penalty_hours > 0)
             OR (COALESCE(e.is_mandatory, true) = false AND e.deduction_hours > 0)
           )
             AND e.event_date <= CURRENT_DATE
-          GROUP BY e.id, e.penalty_hours, e.deduction_hours, e.is_mandatory
+          GROUP BY e.id, e.type, e.penalty_hours, e.deduction_hours, e.is_mandatory, e.is_multi_session, e.allow_half_credit
         `)
       ]);
 
@@ -132,22 +148,11 @@ router.get('/', authenticateToken, async (req, res) => {
       if (students.length > 0 && eventsForPenalty.length > 0) {
         const penaltiesByUser = new Map(students.map(s => [s.id, 0]));
         for (const ev of eventsForPenalty) {
-          const presentSet = new Set(ev.present_user_ids || []);
-          if (ev.is_mandatory !== false) {
-            const ph = ev.penalty_hours || 0;
-            if (!ph || ph <= 0) continue;
-            for (const s of students) {
-              if (!presentSet.has(s.id)) {
-                penaltiesByUser.set(s.id, (penaltiesByUser.get(s.id) || 0) + ph);
-              }
-            }
-          } else {
-            const dh = ev.deduction_hours || 0;
-            if (!dh || dh <= 0) continue;
-            for (const s of students) {
-              if (presentSet.has(s.id)) {
-                penaltiesByUser.set(s.id, (penaltiesByUser.get(s.id) || 0) - dh);
-              }
+          const recByUser = new Map((ev.attendance_records || []).map(r => [r.user_id, r]));
+          for (const s of students) {
+            const delta = computeEventPenaltyDelta(ev, recByUser.get(s.id) || null);
+            if (delta !== 0) {
+              penaltiesByUser.set(s.id, (penaltiesByUser.get(s.id) || 0) + delta);
             }
           }
         }
@@ -240,29 +245,17 @@ router.get('/', authenticateToken, async (req, res) => {
         WHERE sh.user_id = $1 AND LOWER(sh.type) = 'task' AND LOWER(sh.source_type) = 'task'
       `, [userId]),
       db.query(`
-        SELECT GREATEST(
-          0,
-          COALESCE((
-            SELECT SUM(e.penalty_hours)
-            FROM events e
-            WHERE COALESCE(e.is_mandatory, true) = true
-              AND e.penalty_hours > 0
-              AND e.event_date <= CURRENT_DATE
-              AND e.id NOT IN (
-                SELECT event_id FROM attendance WHERE user_id = $1 AND LOWER(status) = 'present'
-              )
-          ), 0)
-          -
-          COALESCE((
-            SELECT SUM(e.deduction_hours)
-            FROM events e
-            JOIN attendance a ON a.event_id = e.id
-            WHERE COALESCE(e.is_mandatory, true) = false
-              AND e.deduction_hours > 0
-              AND a.user_id = $1
-              AND LOWER(a.status) = 'present'
-          ), 0)
-        )::int AS total
+        SELECT e.id, e.type, e.penalty_hours, e.deduction_hours,
+               COALESCE(e.is_mandatory, true) AS is_mandatory,
+               COALESCE(e.is_multi_session, true) AS is_multi_session,
+               COALESCE(e.allow_half_credit, false) AS allow_half_credit,
+               a.status, a.am_in, a.am_out, a.pm_in, a.pm_out
+        FROM events e
+        LEFT JOIN attendance a ON a.event_id = e.id AND a.user_id = $1
+        WHERE (
+          (COALESCE(e.is_mandatory, true) = true AND e.penalty_hours > 0 AND e.event_date <= CURRENT_DATE)
+          OR (COALESCE(e.is_mandatory, true) = false AND e.deduction_hours > 0 AND a.user_id IS NOT NULL)
+        )
       `, [userId])
     ]);
 
@@ -283,9 +276,17 @@ router.get('/', authenticateToken, async (req, res) => {
         : 0
     };
 
+    const studentPenaltyTotal = Math.max(
+      0,
+      (penaltyRes.rows || []).reduce(
+        (sum, row) => sum + computeEventPenaltyDelta(row, row.status ? row : null),
+        0
+      )
+    );
+
     const serviceHours = {
       rendered: renderedRes.rows[0]?.total || 0,
-      penalty: penaltyRes.rows[0]?.total || 0
+      penalty: studentPenaltyTotal
     };
 
     return res.json({

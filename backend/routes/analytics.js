@@ -2,6 +2,7 @@ const express = require('express');
 const db = require('../config/database');
 const { authenticateToken, requireAdminOrFaculty } = require('../middleware/auth');
 const { dateRangeSchema } = require('../utils/validation');
+const { computeEventPenaltyDelta } = require('../utils/eventPenalty');
 
 const router = express.Router();
 
@@ -12,8 +13,8 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
 
     // 1. Fetch events and their attendance records
     const [eventsRes, attendanceRes, renderedRes, penaltyRes, studentCountRes, topAbsencesRes] = await Promise.all([
-      db.query(`SELECT id, name, type, event_date, penalty_hours, deduction_hours, COALESCE(is_mandatory, true) AS is_mandatory FROM events ORDER BY event_date DESC`),
-      db.query(`SELECT event_id, user_id, status FROM attendance`),
+      db.query(`SELECT id, name, type, event_date, penalty_hours, deduction_hours, COALESCE(is_mandatory, true) AS is_mandatory, COALESCE(is_multi_session, true) AS is_multi_session, COALESCE(allow_half_credit, false) AS allow_half_credit FROM events ORDER BY event_date DESC`),
+      db.query(`SELECT event_id, user_id, status, am_in, am_out, pm_in, pm_out FROM attendance`),
       db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE LOWER(type) = 'task'`),
       db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE LOWER(type) = 'penalty'`),
       db.query(`SELECT COUNT(*)::int AS count FROM users WHERE LOWER(role) = 'student'`),
@@ -136,20 +137,11 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
       const netPenaltyByStudent = new Map(students.map((s) => [s.id, 0]));
       for (const ev of relevantEvents) {
         const records = attendanceByEvent.get(ev.id) || [];
-        const presentSet = new Set(records.filter(a => (a.status || '').toLowerCase() === 'present').map(a => a.user_id));
-        if (ev.is_mandatory !== false) {
-          const ph = Number(ev.penalty_hours || 0);
-          for (const s of students) {
-            if (!presentSet.has(s.id)) {
-              netPenaltyByStudent.set(s.id, (netPenaltyByStudent.get(s.id) || 0) + ph);
-            }
-          }
-        } else {
-          const dh = Number(ev.deduction_hours || 0);
-          for (const s of students) {
-            if (presentSet.has(s.id)) {
-              netPenaltyByStudent.set(s.id, (netPenaltyByStudent.get(s.id) || 0) - dh);
-            }
+        const recByUser = new Map(records.map((a) => [a.user_id, a]));
+        for (const s of students) {
+          const delta = computeEventPenaltyDelta(ev, recByUser.get(s.id) || null);
+          if (delta !== 0) {
+            netPenaltyByStudent.set(s.id, (netPenaltyByStudent.get(s.id) || 0) + delta);
           }
         }
       }
@@ -193,12 +185,23 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
       const ph = Number(ev.penalty_hours || 0);
       if (!ph || ph <= 0) continue;
       const records = attendanceByEvent.get(ev.id) || [];
-      const present = records.filter(a => (a.status || '').toLowerCase() === 'present').length;
-      const absentCount = Math.max(0, studentCount - present);
-      if (absentCount <= 0) continue;
+      let totalEventPenalty = 0;
+      if (ev.is_multi_session && ev.allow_half_credit) {
+        const recordedPenalties = records.reduce(
+          (acc, rec) => acc + Math.max(0, computeEventPenaltyDelta(ev, rec)),
+          0
+        );
+        const unrecordedCount = Math.max(0, studentCount - records.length);
+        totalEventPenalty = recordedPenalties + unrecordedCount * ph;
+      } else {
+        const present = records.filter(a => (a.status || '').toLowerCase() === 'present').length;
+        const absentCount = Math.max(0, studentCount - present);
+        totalEventPenalty = absentCount * ph;
+      }
+      if (totalEventPenalty <= 0) continue;
       const key = new Date(ev.event_date).toISOString().slice(0, 10);
       const entry = shTrendsMap.get(key) || { date: new Date(ev.event_date), hours_rendered: 0, penalty_hours: 0 };
-      entry.penalty_hours += absentCount * ph;
+      entry.penalty_hours += totalEventPenalty;
       shTrendsMap.set(key, entry);
     }
     const serviceHoursTrends = Array.from(shTrendsMap.values()).sort((a, b) => a.date - b.date);
