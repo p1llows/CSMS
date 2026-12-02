@@ -78,6 +78,12 @@ const AttendanceManagement = () => {
     if (!rec) return 0;
     return SESSION_SLOTS.reduce((acc, s) => acc + (rec[s.key] ? 1 : 0), 0);
   };
+  const hasHalfDayCredit = (ev, rec) => {
+    if (!isMultiSessionEvent(ev) || !ev?.allow_half_credit || !rec) return false;
+    const amComplete = Boolean(rec.am_in && rec.am_out);
+    const pmComplete = Boolean(rec.pm_in && rec.pm_out);
+    return amComplete !== pmComplete;
+  };
 
   const attendanceMap = useMemo(() => {
     const map = new Map();
@@ -149,13 +155,19 @@ const AttendanceManagement = () => {
       if (!recorded && isUpcomingEvent(ev)) continue;
       const status = (recorded?.status || 'absent').toLowerCase();
       if (ev.is_mandatory === false) {
+        const ded = Number(ev.deduction_hours || 0);
         if (status === 'present') {
-          const ded = Number(ev.deduction_hours || 0);
           total -= isNaN(ded) ? 0 : ded;
+        } else if (hasHalfDayCredit(ev, recorded)) {
+          total -= isNaN(ded) ? 0 : Math.floor(ded / 2);
         }
       } else if (status === 'absent') {
         const pen = Number(ev.penalty_hours || 0);
-        total += isNaN(pen) ? 0 : pen;
+        if (hasHalfDayCredit(ev, recorded)) {
+          total += isNaN(pen) ? 0 : Math.ceil(pen / 2);
+        } else {
+          total += isNaN(pen) ? 0 : pen;
+        }
       }
     }
     return Math.max(0, total);
@@ -502,7 +514,15 @@ const AttendanceManagement = () => {
     }
   };
 
-  const getStatusBadge = (status, sessionCount = null) => {
+  const getStatusBadge = (status, sessionCount = null, isHalfDay = false) => {
+    if (isHalfDay && status === 'absent') {
+      return (
+        <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-amber-500/15 text-amber-700 dark:text-amber-400">
+          <Clock className="w-3 h-3 mr-1" />
+          {sessionCount !== null ? `Half · ${sessionCount}/4` : 'Half'}
+        </span>
+      );
+    }
     const badges = {
       present: {
         icon: CheckCircle,
@@ -609,6 +629,7 @@ const AttendanceManagement = () => {
 
           if (isMulti && !isMatrix) {
             const cnt = getSessionCount(rec);
+            const isHalf = !upcomingUnrecorded && hasHalfDayCredit(event, rec);
             return (
               <td
                 key={event.id}
@@ -616,7 +637,7 @@ const AttendanceManagement = () => {
                 title="Click to expand 4 sessions (AM In, AM Out, PM In, PM Out)"
                 className="px-2 py-3 whitespace-nowrap text-center align-middle cursor-pointer hover:bg-muted/40 transition-colors"
               >
-                {getStatusBadge(status, upcomingUnrecorded ? null : cnt)}
+                {getStatusBadge(status, upcomingUnrecorded ? null : cnt, isHalf)}
               </td>
             );
           }
@@ -801,7 +822,7 @@ const AttendanceManagement = () => {
                           </span>
                         ) : (
                           <span className="text-[10px] text-rose-600 dark:text-rose-400 font-semibold tabular-nums">
-                            {Number(event.penalty_hours || 0)}h
+                            {Number(event.penalty_hours || 0)}h{isMulti && event.allow_half_credit ? ' · ½' : ''}
                           </span>
                         )}
                       </div>
@@ -1045,6 +1066,7 @@ const AttendanceManagement = () => {
                   const status = upcomingUnrecorded
                     ? 'upcoming'
                     : (rec?.status || 'absent').toLowerCase();
+                  const isHalf = !upcomingUnrecorded && hasHalfDayCredit(ev, rec);
                   if (status === 'present') {
                     presentCount += 1;
                     if (ev.is_mandatory === false) {
@@ -1053,11 +1075,14 @@ const AttendanceManagement = () => {
                   }
                   if (status === 'absent') {
                     absentCount += 1;
-                    if (ev.is_mandatory !== false) {
-                      totalPenalty += Number(ev.penalty_hours || 0);
+                    if (ev.is_mandatory === false) {
+                      if (isHalf) totalPenalty -= Math.floor(Number(ev.deduction_hours || 0) / 2);
+                    } else {
+                      const pen = Number(ev.penalty_hours || 0);
+                      totalPenalty += isHalf ? Math.ceil(pen / 2) : pen;
                     }
                   }
-                  return { ev, rec, isMulti, upcomingUnrecorded, status };
+                  return { ev, rec, isMulti, upcomingUnrecorded, status, isHalf };
                 });
                 totalPenalty = Math.max(0, totalPenalty);
 
@@ -1120,11 +1145,13 @@ const AttendanceManagement = () => {
                       </Card>
                     ) : (
                       <div className="space-y-2.5">
-                        {filteredCards.map(({ ev, rec, isMulti, upcomingUnrecorded, status }) => {
+                        {filteredCards.map(({ ev, rec, isMulti, upcomingUnrecorded, status, isHalf }) => {
                           const isExpanded = isMulti && Boolean(expandedEventIds[ev.id]);
                           const borderCol =
                             status === 'present'
                               ? 'border-l-emerald-500'
+                              : isHalf
+                              ? 'border-l-amber-500'
                               : status === 'absent'
                               ? 'border-l-rose-500'
                               : 'border-l-muted-foreground/40';
@@ -1138,6 +1165,12 @@ const AttendanceManagement = () => {
                                   -{dedHours}h deduction
                                 </span>
                               )
+                              : isHalf
+                              ? (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums bg-amber-500/15 text-amber-700 dark:text-amber-400">
+                                  -{Math.floor(dedHours / 2)}h (½ day)
+                                </span>
+                              )
                               : status === 'absent'
                               ? (
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums bg-muted text-muted-foreground">
@@ -1147,6 +1180,12 @@ const AttendanceManagement = () => {
                               : (
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
                                   -{dedHours}h if attended
+                                </span>
+                              )
+                            : isHalf
+                              ? (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums bg-amber-500/15 text-amber-700 dark:text-amber-400">
+                                  +{Math.ceil(penHours / 2)}h (½ day)
                                 </span>
                               )
                             : status === 'absent'
@@ -1190,7 +1229,7 @@ const AttendanceManagement = () => {
                                   </div>
                                 </div>
                                 <div className="flex flex-col items-end gap-1 shrink-0">
-                                  {getStatusBadge(status, isMulti && !upcomingUnrecorded ? getSessionCount(rec) : null)}
+                                  {getStatusBadge(status, isMulti && !upcomingUnrecorded ? getSessionCount(rec) : null, isHalf)}
                                   {penaltyTag}
                                 </div>
                               </div>
