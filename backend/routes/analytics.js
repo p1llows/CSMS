@@ -12,7 +12,7 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
 
     // 1. Fetch events and their attendance records
     const [eventsRes, attendanceRes, renderedRes, penaltyRes, studentCountRes, topAbsencesRes] = await Promise.all([
-      db.query(`SELECT id, name, type, event_date, penalty_hours FROM events ORDER BY event_date DESC`),
+      db.query(`SELECT id, name, type, event_date, penalty_hours, deduction_hours, COALESCE(is_mandatory, true) AS is_mandatory FROM events ORDER BY event_date DESC`),
       db.query(`SELECT event_id, user_id, status FROM attendance`),
       db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE LOWER(type) = 'task'`),
       db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE LOWER(type) = 'penalty'`),
@@ -120,25 +120,42 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
     }, 0);
     const taskFulfillmentRate = denominator > 0 ? Math.round((fulfilled / denominator) * 100) : 0;
 
-    // 4) Students With Penalty
+    // 4) Students With Penalty (net > 0 after deductions)
     let penaltyStudentsCount = 0;
     const todayEnd = new Date();
     todayEnd.setHours(23, 59, 59, 999);
-    const penalizedEvents = events.filter(e => Number(e.penalty_hours || 0) > 0 && new Date(e.event_date) <= todayEnd);
-    if (penalizedEvents.length > 0) {
+    const relevantEvents = events.filter(
+      (e) =>
+        new Date(e.event_date) <= todayEnd &&
+        ((e.is_mandatory !== false && Number(e.penalty_hours || 0) > 0) ||
+          (e.is_mandatory === false && Number(e.deduction_hours || 0) > 0))
+    );
+    if (relevantEvents.length > 0) {
       const studentsRes = await db.query(`SELECT id FROM users WHERE LOWER(role) = 'student'`);
       const students = studentsRes.rows;
-      const penalizedSet = new Set();
-      for (const ev of penalizedEvents) {
+      const netPenaltyByStudent = new Map(students.map((s) => [s.id, 0]));
+      for (const ev of relevantEvents) {
         const records = attendanceByEvent.get(ev.id) || [];
         const presentSet = new Set(records.filter(a => (a.status || '').toLowerCase() === 'present').map(a => a.user_id));
-        for (const s of students) {
-          if (!presentSet.has(s.id)) {
-            penalizedSet.add(s.id);
+        if (ev.is_mandatory !== false) {
+          const ph = Number(ev.penalty_hours || 0);
+          for (const s of students) {
+            if (!presentSet.has(s.id)) {
+              netPenaltyByStudent.set(s.id, (netPenaltyByStudent.get(s.id) || 0) + ph);
+            }
+          }
+        } else {
+          const dh = Number(ev.deduction_hours || 0);
+          for (const s of students) {
+            if (presentSet.has(s.id)) {
+              netPenaltyByStudent.set(s.id, (netPenaltyByStudent.get(s.id) || 0) - dh);
+            }
           }
         }
       }
-      penaltyStudentsCount = penalizedSet.size;
+      for (const net of netPenaltyByStudent.values()) {
+        if (net > 0) penaltyStudentsCount += 1;
+      }
     }
 
     const topAbsenceEvents = topAbsencesRes.rows.map(a => ({
@@ -172,6 +189,7 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
       shTrendsMap.set(key, entry);
     }
     for (const ev of events) {
+      if (ev.is_mandatory === false) continue;
       const ph = Number(ev.penalty_hours || 0);
       if (!ph || ph <= 0) continue;
       const records = attendanceByEvent.get(ev.id) || [];

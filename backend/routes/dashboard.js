@@ -63,11 +63,16 @@ router.get('/', authenticateToken, async (req, res) => {
         db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE LOWER(type) = 'penalty'`),
         db.query(`SELECT id FROM users WHERE LOWER(role) = 'student'`),
         db.query(`
-          SELECT e.id, e.penalty_hours, ARRAY_AGG(a.user_id) FILTER (WHERE a.user_id IS NOT NULL) AS present_user_ids
+          SELECT e.id, e.penalty_hours, e.deduction_hours, COALESCE(e.is_mandatory, true) AS is_mandatory,
+                 ARRAY_AGG(a.user_id) FILTER (WHERE a.user_id IS NOT NULL) AS present_user_ids
           FROM events e
           LEFT JOIN attendance a ON e.id = a.event_id AND LOWER(a.status) = 'present'
-          WHERE e.penalty_hours > 0 AND e.event_date <= CURRENT_DATE
-          GROUP BY e.id, e.penalty_hours
+          WHERE (
+            (COALESCE(e.is_mandatory, true) = true AND e.penalty_hours > 0)
+            OR (COALESCE(e.is_mandatory, true) = false AND e.deduction_hours > 0)
+          )
+            AND e.event_date <= CURRENT_DATE
+          GROUP BY e.id, e.penalty_hours, e.deduction_hours, e.is_mandatory
         `)
       ]);
 
@@ -127,18 +132,29 @@ router.get('/', authenticateToken, async (req, res) => {
       if (students.length > 0 && eventsForPenalty.length > 0) {
         const penaltiesByUser = new Map(students.map(s => [s.id, 0]));
         for (const ev of eventsForPenalty) {
-          const ph = ev.penalty_hours || 0;
-          if (!ph || ph <= 0) continue;
           const presentSet = new Set(ev.present_user_ids || []);
-          for (const s of students) {
-            if (!presentSet.has(s.id)) {
-              penaltiesByUser.set(s.id, (penaltiesByUser.get(s.id) || 0) + ph);
+          if (ev.is_mandatory !== false) {
+            const ph = ev.penalty_hours || 0;
+            if (!ph || ph <= 0) continue;
+            for (const s of students) {
+              if (!presentSet.has(s.id)) {
+                penaltiesByUser.set(s.id, (penaltiesByUser.get(s.id) || 0) + ph);
+              }
+            }
+          } else {
+            const dh = ev.deduction_hours || 0;
+            if (!dh || dh <= 0) continue;
+            for (const s of students) {
+              if (presentSet.has(s.id)) {
+                penaltiesByUser.set(s.id, (penaltiesByUser.get(s.id) || 0) - dh);
+              }
             }
           }
         }
 
         let maxUserId = null;
-        for (const [uid, hours] of penaltiesByUser.entries()) {
+        for (const [uid, rawHours] of penaltiesByUser.entries()) {
+          const hours = Math.max(0, rawHours);
           if (hours > highestPenaltyHours) {
             highestPenaltyHours = hours;
             maxUserId = uid;
@@ -224,13 +240,29 @@ router.get('/', authenticateToken, async (req, res) => {
         WHERE sh.user_id = $1 AND LOWER(sh.type) = 'task' AND LOWER(sh.source_type) = 'task'
       `, [userId]),
       db.query(`
-        SELECT COALESCE(SUM(e.penalty_hours), 0)::int AS total
-        FROM events e
-        WHERE e.penalty_hours > 0
-          AND e.event_date <= CURRENT_DATE
-          AND e.id NOT IN (
-            SELECT event_id FROM attendance WHERE user_id = $1 AND LOWER(status) = 'present'
-          )
+        SELECT GREATEST(
+          0,
+          COALESCE((
+            SELECT SUM(e.penalty_hours)
+            FROM events e
+            WHERE COALESCE(e.is_mandatory, true) = true
+              AND e.penalty_hours > 0
+              AND e.event_date <= CURRENT_DATE
+              AND e.id NOT IN (
+                SELECT event_id FROM attendance WHERE user_id = $1 AND LOWER(status) = 'present'
+              )
+          ), 0)
+          -
+          COALESCE((
+            SELECT SUM(e.deduction_hours)
+            FROM events e
+            JOIN attendance a ON a.event_id = e.id
+            WHERE COALESCE(e.is_mandatory, true) = false
+              AND e.deduction_hours > 0
+              AND a.user_id = $1
+              AND LOWER(a.status) = 'present'
+          ), 0)
+        )::int AS total
       `, [userId])
     ]);
 
