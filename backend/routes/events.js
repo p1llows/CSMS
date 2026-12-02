@@ -43,7 +43,8 @@ function mapEvent(e) {
     penalty_hours: e.penalty_hours ?? 0,
     deduction_hours: e.deduction_hours ?? 0,
     is_mandatory: e.is_mandatory ?? true,
-    is_multi_session: e.is_multi_session ?? ((e.type || '').toUpperCase() !== 'FRC')
+    is_multi_session: e.is_multi_session ?? ((e.type || '').toUpperCase() !== 'FRC'),
+    allow_half_credit: Boolean(e.allow_half_credit) && (e.is_multi_session ?? ((e.type || '').toUpperCase() !== 'FRC'))
   };
 }
 
@@ -154,6 +155,7 @@ router.post('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
     const isMandatory = eventData.isMandatory ?? eventData.is_mandatory ?? true;
     const isFrc = (eventData.type || '').toString().toUpperCase() === 'FRC';
     const isMultiSession = isFrc ? false : Boolean(eventData.isMultiSession ?? eventData.is_multi_session ?? true);
+    const allowHalfCredit = isMultiSession && Boolean(eventData.allowHalfCredit ?? eventData.allow_half_credit ?? false);
     const penaltyHours = isMandatory
       ? Math.max(0, Number(eventData.penaltyHours ?? eventData.penalty_hours ?? 0) || 0)
       : 0;
@@ -162,8 +164,8 @@ router.post('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
       : 0;
 
     const insertSql = `
-      INSERT INTO events (name, type, description, event_date, start_time, end_time, location, penalty_hours, deduction_hours, is_mandatory, is_multi_session, created_by)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+      INSERT INTO events (name, type, description, event_date, start_time, end_time, location, penalty_hours, deduction_hours, is_mandatory, is_multi_session, allow_half_credit, created_by)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
       RETURNING *
     `;
 
@@ -179,6 +181,7 @@ router.post('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
       deductionHours,
       isMandatory,
       isMultiSession,
+      allowHalfCredit,
       req.user.id || null
     ]);
 
@@ -266,9 +269,20 @@ router.put('/:id', authenticateToken, requireAdminOrFaculty, async (req, res) =>
     if ((eventData.type || '').toString().toUpperCase() === 'FRC') {
       updates.push(`is_multi_session = $${paramIdx++}`);
       params.push(false);
+      updates.push(`allow_half_credit = $${paramIdx++}`);
+      params.push(false);
     } else if (isMultiSession !== undefined) {
       updates.push(`is_multi_session = $${paramIdx++}`);
       params.push(Boolean(isMultiSession));
+      if (!isMultiSession) {
+        updates.push(`allow_half_credit = $${paramIdx++}`);
+        params.push(false);
+      }
+    }
+    const allowHalfCredit = eventData.allowHalfCredit !== undefined ? eventData.allowHalfCredit : eventData.allow_half_credit;
+    if (allowHalfCredit !== undefined && (eventData.type || '').toString().toUpperCase() !== 'FRC' && isMultiSession !== false) {
+      updates.push(`allow_half_credit = $${paramIdx++}`);
+      params.push(Boolean(allowHalfCredit));
     }
 
     if (updates.length === 0) {

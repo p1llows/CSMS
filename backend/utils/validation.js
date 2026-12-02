@@ -50,7 +50,8 @@ const eventCreateSchema = z.object({
   penalty_hours: z.coerce.number().int().min(0).optional(),
   deduction_hours: z.coerce.number().int().min(0).optional(),
   is_mandatory: z.coerce.boolean().optional(),
-  is_multi_session: z.coerce.boolean().optional()
+  is_multi_session: z.coerce.boolean().optional(),
+  allow_half_credit: z.coerce.boolean().optional()
 });
 
 const eventUpdateSchema = eventCreateSchema.partial();

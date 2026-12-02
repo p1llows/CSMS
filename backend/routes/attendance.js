@@ -415,7 +415,7 @@ router.get('/bulk', authenticateToken, requireAdminOrFaculty, async (req, res) =
 
     const eventWhere = eventConds.length > 0 ? `WHERE ${eventConds.join(' AND ')}` : '';
     const eventsRes = await db.query(`
-      SELECT id, name, type, event_date, penalty_hours, deduction_hours, is_mandatory, is_multi_session
+      SELECT id, name, type, event_date, penalty_hours, deduction_hours, is_mandatory, is_multi_session, allow_half_credit
       FROM events
       ${eventWhere}
       ORDER BY event_date ASC
