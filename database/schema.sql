@@ -27,7 +27,9 @@ CREATE TABLE events (
     end_time TIME,
     location VARCHAR(255),
     penalty_hours INTEGER DEFAULT 0,
+    deduction_hours INTEGER NOT NULL DEFAULT 0,
     is_mandatory BOOLEAN DEFAULT true,
+    is_multi_session BOOLEAN NOT NULL DEFAULT true,
     created_by INTEGER REFERENCES users(id),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
