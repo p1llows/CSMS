@@ -82,7 +82,9 @@ const EventCalendar = () => {
       location: '',
       description: '',
       penaltyHours: 10,
-      isMandatory: true
+      deductionHours: 0,
+      isMandatory: true,
+      isMultiSession: true
     });
     const [submitLoading, setSubmitLoading] = useState(false);
     const [submitError, setSubmitError] = useState('');
@@ -100,9 +102,11 @@ const EventCalendar = () => {
           location: editingEvent.location || '',
           description: editingEvent.description || '',
           penaltyHours: editingEvent.penalty_hours || 0,
-          isMandatory: editingEvent.is_mandatory
+          deductionHours: editingEvent.deduction_hours || 0,
+          isMandatory: editingEvent.is_mandatory ?? true,
+          isMultiSession: editingEvent.is_multi_session ?? (displayType !== 'FRC')
         };
-        setFormData(displayType === 'FRC' ? { ...base, name: eventDateStr } : base);
+        setFormData(displayType === 'FRC' ? { ...base, name: eventDateStr, isMultiSession: false } : base);
       }
     }, [editingEvent]);
 
@@ -167,7 +171,13 @@ const EventCalendar = () => {
                 onValueChange={(nextType) => {
                   const defaultPenalty = nextType === 'FRC' ? 3 : 10;
                   const nextName = nextType === 'FRC' ? formData.eventDate : formData.name;
-                  setFormData({ ...formData, type: nextType, penaltyHours: defaultPenalty, name: nextName });
+                  setFormData({
+                    ...formData,
+                    type: nextType,
+                    penaltyHours: formData.isMandatory ? defaultPenalty : 0,
+                    isMultiSession: nextType !== 'FRC',
+                    name: nextName
+                  });
                 }}
               >
                 <SelectTrigger>
@@ -234,26 +244,67 @@ const EventCalendar = () => {
               />
             </div>
 
-            <div>
-              <Label className="mb-1 inline-block">Penalty Hours (for absence)</Label>
-              <Input
-                type="number"
-                min="0"
-                value={formData.penaltyHours}
-                onChange={(e) => setFormData({...formData, penaltyHours: parseInt(e.target.value)})}
-              />
-            </div>
+            {formData.type === 'Events' && (
+              <div>
+                <Label className="mb-1 inline-block">Attendance Format</Label>
+                <Select
+                  value={formData.isMultiSession ? 'four_session' : 'single'}
+                  onValueChange={(val) => setFormData({ ...formData, isMultiSession: val === 'four_session' })}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="four_session">4-Session (AM/PM In &amp; Out)</SelectItem>
+                    <SelectItem value="single">Single Session (Present / Absent)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
 
             <div className="flex items-center gap-2">
               <input
                 type="checkbox"
                 id="mandatory"
                 checked={formData.isMandatory}
-                onChange={(e) => setFormData({...formData, isMandatory: e.target.checked})}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setFormData({
+                    ...formData,
+                    isMandatory: checked,
+                    penaltyHours: checked ? (formData.penaltyHours || (formData.type === 'FRC' ? 3 : 10)) : 0,
+                    deductionHours: checked ? 0 : (formData.deductionHours || 0)
+                  });
+                }}
                 className="h-4 w-4"
               />
               <Label htmlFor="mandatory">Mandatory Event</Label>
             </div>
+
+            {formData.isMandatory ? (
+              <div>
+                <Label className="mb-1 inline-block">Penalty Hours (for absence)</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  value={formData.penaltyHours}
+                  onChange={(e) => setFormData({ ...formData, penaltyHours: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                />
+              </div>
+            ) : (
+              <div>
+                <Label className="mb-1 inline-block">Penalty Deduction Hours (if present)</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  value={formData.deductionHours}
+                  onChange={(e) => setFormData({ ...formData, deductionHours: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                />
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Optional event: attending deducts from penalty hours; absence adds no penalty.
+                </p>
+              </div>
+            )}
 
             {submitError && (
               <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded p-2">
@@ -544,7 +595,13 @@ const EventCalendar = () => {
                               {event.location}
                             </div>
                           )}
-                          {Number(event.penalty_hours || 0) > 0 && (
+                          {event.is_mandatory === false ? (
+                            <div className="text-xs text-emerald-600 dark:text-emerald-400 font-medium tabular-nums">
+                              {Number(event.deduction_hours || 0) > 0
+                                ? `Deduction: -${event.deduction_hours}h`
+                                : 'Optional (no penalty)'}
+                            </div>
+                          ) : Number(event.penalty_hours || 0) > 0 && (
                             <div className="text-xs text-rose-600 dark:text-rose-400 font-medium tabular-nums">
                               Penalty: {event.penalty_hours}h
                             </div>
@@ -725,7 +782,11 @@ const EventCalendar = () => {
                               <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-muted text-muted-foreground">
                                 {e.type}
                               </span>
-                              {Number(e.penalty_hours || 0) > 0 && (
+                              {e.is_mandatory === false ? (
+                                <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium tabular-nums">
+                                  {Number(e.deduction_hours || 0) > 0 ? `-${e.deduction_hours}h` : 'Optional'}
+                                </span>
+                              ) : Number(e.penalty_hours || 0) > 0 && (
                                 <span className="text-[11px] text-rose-600 dark:text-rose-400 font-medium tabular-nums">
                                   {e.penalty_hours}h
                                 </span>
