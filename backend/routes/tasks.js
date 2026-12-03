@@ -129,6 +129,31 @@ router.get('/supervisors', authenticateToken, async (req, res) => {
   }
 });
 
+// Get other students for co-worker tagging in student-logged tasks
+router.get('/students', authenticateToken, async (req, res) => {
+  try {
+    const result = await db.query(
+      `SELECT id, first_name, last_name, student_id, year_level, section
+       FROM users
+       WHERE LOWER(role) = 'student' AND id <> $1
+       ORDER BY last_name ASC, first_name ASC`,
+      [req.user.id]
+    );
+    res.json(
+      result.rows.map((u) => ({
+        id: u.id,
+        name: [u.first_name, u.last_name].filter(Boolean).join(' ').trim() || 'Student',
+        student_id: u.student_id || '',
+        year_level: u.year_level ?? null,
+        section: u.section || '',
+      }))
+    );
+  } catch (error) {
+    console.error('Get task students error:', error);
+    res.status(500).json({ error: 'Failed to fetch students' });
+  }
+});
+
 // Log a completed impromptu task (Student)
 router.post('/impromptu', authenticateToken, async (req, res) => {
   if ((req.user.role || '').toUpperCase() !== 'STUDENT') {
@@ -140,7 +165,7 @@ router.post('/impromptu', authenticateToken, async (req, res) => {
     return res.status(403).json({ error: 'Student-logged tasks are currently disabled by admin policy' });
   }
 
-  const { title, description, supervisorId, supervisorName, hoursOffered, location, taskDate } = req.body || {};
+  const { title, description, supervisorId, supervisorName, hoursOffered, location, taskDate, participantIds } = req.body || {};
   const cleanTitle = (title || '').toString().trim();
   const cleanDesc = (description || '').toString().trim();
   const hours = Number(hoursOffered);
@@ -169,18 +194,33 @@ router.post('/impromptu', authenticateToken, async (req, res) => {
     return res.status(400).json({ error: 'Please select or enter the supervising teacher' });
   }
 
+  const extraIds = Array.isArray(participantIds)
+    ? Array.from(new Set(participantIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0 && id !== req.user.id)))
+    : [];
+
+  let validExtraIds = [];
+  if (extraIds.length > 0) {
+    const stuRes = await db.query(
+      `SELECT id FROM users WHERE id = ANY($1::int[]) AND LOWER(role) = 'student'`,
+      [extraIds]
+    );
+    validExtraIds = stuRes.rows.map((r) => r.id);
+  }
+  const allParticipantIds = [req.user.id, ...validExtraIds];
+
   const client = await db.getClient();
   try {
     await client.query('BEGIN');
     const taskRes = await client.query(
       `INSERT INTO tasks (title, description, location, hours_offered, max_participants, current_participants, task_date, status, is_impromptu, submitted_by, created_by)
-       VALUES ($1, $2, $3, $4, 1, 1, $5, 'in_progress', true, $6, $7)
+       VALUES ($1, $2, $3, $4, $5, $5, $6, 'in_progress', true, $7, $8)
        RETURNING *`,
       [
         cleanTitle,
         cleanDesc,
         (location || '').toString().trim() || null,
         hours,
+        allParticipantIds.length,
         taskDate || null,
         req.user.id,
         resolvedCreatorId,
@@ -188,12 +228,16 @@ router.post('/impromptu', authenticateToken, async (req, res) => {
     );
     const task = taskRes.rows[0];
 
-    const appRes = await client.query(
-      `INSERT INTO task_applications (task_id, user_id, status, hours_rendered, supervisor_name)
-       VALUES ($1, $2, 'pending', $3, $4)
-       RETURNING *`,
-      [task.id, req.user.id, hours, resolvedSupervisorName]
-    );
+    let primaryAppId = null;
+    for (const pid of allParticipantIds) {
+      const appRes = await client.query(
+        `INSERT INTO task_applications (task_id, user_id, status, hours_rendered, supervisor_name)
+         VALUES ($1, $2, 'pending', $3, $4)
+         RETURNING id`,
+        [task.id, pid, hours, resolvedSupervisorName]
+      );
+      if (pid === req.user.id) primaryAppId = appRes.rows[0].id;
+    }
     await client.query('COMMIT');
 
     logActivity({
@@ -201,17 +245,23 @@ router.post('/impromptu', authenticateToken, async (req, res) => {
       action: 'task.impromptu_submit',
       entityType: 'task',
       entityId: task.id,
-      details: { title: task.title, hours, supervisor: resolvedSupervisorName },
+      details: {
+        title: task.title,
+        hours,
+        supervisor: resolvedSupervisorName,
+        participant_count: allParticipantIds.length,
+      },
     });
 
     res.status(201).json({
-      id: appRes.rows[0].id,
+      id: primaryAppId,
       task_id: task.id,
       title: task.title,
       status: 'pending',
       hours_rendered: hours,
       is_impromptu: true,
       supervisor_name: resolvedSupervisorName,
+      participant_count: allParticipantIds.length,
     });
   } catch (error) {
     await client.query('ROLLBACK');
