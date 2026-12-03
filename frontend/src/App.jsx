@@ -1,7 +1,10 @@
+import axios from 'axios';
 import React, { useState, useEffect } from 'react';
 import { BrowserRouter as Router } from 'react-router-dom';
 
 import { Card, CardContent } from '@/components/ui/card';
+
+import AnnouncementBanner from './components/Layout/AnnouncementBanner.jsx';
 
 import AnalyticsDashboard from './components/Analytics/AnalyticsDashboard.jsx';
 import AttendanceManagement from './components/Attendance/AttendanceManagement.jsx';
@@ -18,9 +21,14 @@ import { ThemeProvider } from './context/ThemeContext.jsx';
 import Login from './pages/Login.jsx';
 import './index.css';
 import Settings from './components/Settings/Settings.jsx';
+import ActivityLogs from './components/Admin/ActivityLogs.jsx';
+import PoliciesSettings from './components/Admin/PoliciesSettings.jsx';
+import AnnouncementsManager from './components/Admin/AnnouncementsManager.jsx';
+import ExportsAndTerm from './components/Admin/ExportsAndTerm.jsx';
 
 const MainApp = () => {
   const { user, loading } = useAuth();
+  const [announcement, setAnnouncement] = useState(null);
   const [activeTab, setActiveTab] = useState(() => {
     try {
       return localStorage.getItem('activeTab') || 'dashboard';
@@ -46,6 +54,18 @@ const MainApp = () => {
       } catch {}
     }
   }, [user]);
+
+  useEffect(() => {
+    const loadAnnouncement = async () => {
+      try {
+        const res = await axios.get('/api/settings/announcement');
+        setAnnouncement(res.data || null);
+      } catch {}
+    };
+    loadAnnouncement();
+    window.addEventListener('announcement:refresh', loadAnnouncement);
+    return () => window.removeEventListener('announcement:refresh', loadAnnouncement);
+  }, []);
 
   if (loading) {
     return (
@@ -78,6 +98,22 @@ const MainApp = () => {
         return (String(user.role || '').toUpperCase() === 'ADMIN')
           ? <AnalyticsDashboard />
           : <AdminDashboard onNavigate={setActiveTab} />;
+      case 'activity-logs':
+        return (String(user.role || '').toUpperCase() === 'ADMIN')
+          ? <ActivityLogs />
+          : <AdminDashboard onNavigate={setActiveTab} />;
+      case 'policies':
+        return (String(user.role || '').toUpperCase() === 'ADMIN')
+          ? <PoliciesSettings />
+          : <AdminDashboard onNavigate={setActiveTab} />;
+      case 'announcements':
+        return (String(user.role || '').toUpperCase() === 'ADMIN')
+          ? <AnnouncementsManager />
+          : <AdminDashboard onNavigate={setActiveTab} />;
+      case 'exports-term':
+        return (String(user.role || '').toUpperCase() === 'ADMIN')
+          ? <ExportsAndTerm />
+          : <AdminDashboard onNavigate={setActiveTab} />;
       case 'users':
       case 'students':
         return <UserManagement />;
@@ -107,6 +143,7 @@ const MainApp = () => {
         <TopBar activeTab={activeTab} />
         <main className="flex-1 overflow-auto">
           <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto">
+            <AnnouncementBanner announcement={announcement} className="mb-5" />
             {renderContent()}
           </div>
         </main>

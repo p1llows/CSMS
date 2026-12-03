@@ -9,7 +9,11 @@ import {
   LogOut,
   GraduationCap,
   Menu,
-  X
+  X,
+  SlidersHorizontal,
+  Activity,
+  Megaphone,
+  Download
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 
@@ -114,8 +118,11 @@ const MobileSidebar = ({ activeTab, setActiveTab }) => {
       const isAdmin = (user?.role || '').toString().toUpperCase() === 'ADMIN';
       if (isAdmin) {
         items.splice(3, 0, { id: 'users', label: 'User Management', icon: Users });
-        // Analytics is Admin-only
         items.push({ id: 'analytics', label: 'Analytics', icon: BarChart3 });
+        items.push({ id: 'activity-logs', label: 'Activity Logs', icon: Activity });
+        items.push({ id: 'policies', label: 'Policies & Defaults', icon: SlidersHorizontal });
+        items.push({ id: 'announcements', label: 'Announcements', icon: Megaphone });
+        items.push({ id: 'exports-term', label: 'Exports & Term', icon: Download });
       }
       return items;
     }

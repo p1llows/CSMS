@@ -16,6 +16,10 @@ const TAB_TITLES = {
   students: 'User Management',
   tasks: 'Tasks',
   analytics: 'Analytics',
+  'activity-logs': 'Activity Logs',
+  policies: 'Policies & Defaults',
+  announcements: 'Announcements',
+  'exports-term': 'Exports & Term',
   settings: 'Settings',
 };
 
