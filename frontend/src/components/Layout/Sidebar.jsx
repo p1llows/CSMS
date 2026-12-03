@@ -133,7 +133,7 @@ const Sidebar = ({ activeTab, setActiveTab }) => {
   const menuItems = getMenuItems();
 
   return (
-    <div className="bg-gradient-to-b from-[#E91E63] to-[#C2185B] dark:from-[#AD1457] dark:to-[#6A0D37] text-white border-r border-[#C2185B] dark:border-[#4A1830] h-screen w-64 flex flex-col shrink-0">
+    <div className="bg-gradient-to-b from-[#E91E63] to-[#C2185B] text-white border-r border-[#C2185B] h-screen w-64 flex flex-col shrink-0">
       {/* Header */}
       <div className="px-5 py-5 border-b border-white/15 flex items-center gap-3">
         <img src="/logo.png" alt="CSMS Logo" className="h-11 w-11 object-contain shrink-0" />

@@ -147,7 +147,7 @@ const MobileSidebar = ({ activeTab, setActiveTab }) => {
                 <Menu className="w-5 h-5" />
               </Button>
             </SheetTrigger>
-          <SheetContent side="left" className="p-0 w-72 bg-gradient-to-b from-[#E91E63] to-[#C2185B] dark:from-[#AD1457] dark:to-[#6A0D37] text-white border-r border-[#C2185B] dark:border-[#4A1830]">
+          <SheetContent side="left" className="p-0 w-72 bg-gradient-to-b from-[#E91E63] to-[#C2185B] text-white border-r border-[#C2185B]">
             <SheetHeader className="p-4 border-b border-white/15 text-left">
               <SheetTitle className="flex items-center gap-2.5 text-white">
                 <img src="/logo.png" alt="CSMS Logo" className="h-10 w-10 object-contain shrink-0" />
