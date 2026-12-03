@@ -969,118 +969,40 @@ const TaskManagement = () => {
               </div>
             </div>
           ) : activeTab === 'applications' && (role === 'ADMIN' || role === 'FACULTY') ? (
-            <div className="col-span-full">
-              {/* Mobile: single column stacked sections */}
-              <div className="block sm:hidden space-y-3">
-                <div>
-                  <h4 className="text-sm font-semibold text-muted-foreground mb-1">Pending</h4>
-                  <div className="space-y-1">
-                    {adminApplications.filter(a => a.status === 'pending').length === 0 && (
-                      <Card>
-                        <CardContent className="p-4 sm:p-5 pt-4 sm:pt-5 flex items-center justify-center text-sm text-muted-foreground sm:min-h-[180px]">No pending applications</CardContent>
-                      </Card>
-                    )}
-                    {adminApplications.filter(a => a.status === 'pending').map((app) => (
-                      <AdminApplicationCard key={app.id} app={app} onUpdate={updateApplicationStatus} />
-                    ))}
+            <div className="col-span-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-1">
+              {[
+                { key: 'pending', label: 'Pending', empty: 'No pending applications' },
+                { key: 'approved', label: 'Approved', empty: 'No approved applications' },
+                { key: 'completed', label: 'Completed', empty: 'No completed applications' },
+                { key: 'rejected', label: 'Rejected', empty: 'No rejected applications' },
+              ].map((col) => {
+                const items = adminApplications.filter((a) => a.status === col.key);
+                return (
+                  <div key={col.key} className="min-w-0 flex flex-col lg:max-h-[560px]">
+                    <div className="flex items-center justify-between mb-2.5 px-0.5">
+                      <h4 className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                        {col.label}
+                      </h4>
+                      <span className="inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded-full bg-muted text-[11px] font-medium text-muted-foreground tabular-nums">
+                        {items.length}
+                      </span>
+                    </div>
+                    <div className="space-y-3 lg:flex-1 lg:overflow-y-auto pr-0.5">
+                      {items.length === 0 ? (
+                        <Card className="rounded-2xl border border-dashed border-border/70 bg-card/60 shadow-none">
+                          <CardContent className="p-5 flex items-center justify-center text-sm text-muted-foreground h-[160px] sm:h-[224px] text-center">
+                            {col.empty}
+                          </CardContent>
+                        </Card>
+                      ) : (
+                        items.map((app) => (
+                          <AdminApplicationCard key={app.id} app={app} onUpdate={updateApplicationStatus} />
+                        ))
+                      )}
+                    </div>
                   </div>
-                </div>
-                <div>
-                  <h4 className="text-sm font-semibold text-muted-foreground mb-1">Approved</h4>
-                  <div className="space-y-1">
-                    {adminApplications.filter(a => a.status === 'approved').length === 0 && (
-                      <Card>
-                        <CardContent className="p-4 sm:p-5 pt-4 sm:pt-5 flex items-center justify-center text-sm text-muted-foreground sm:min-h-[180px]">No approved applications</CardContent>
-                      </Card>
-                    )}
-                    {adminApplications.filter(a => a.status === 'approved').map((app) => (
-                      <AdminApplicationCard key={app.id} app={app} onUpdate={updateApplicationStatus} />
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <h4 className="text-sm font-semibold text-muted-foreground mb-1">Completed</h4>
-                  <div className="space-y-1">
-                    {adminApplications.filter(a => a.status === 'completed').length === 0 && (
-                      <Card>
-                        <CardContent className="p-4 sm:p-5 pt-4 sm:pt-5 flex items-center justify-center text-sm text-muted-foreground sm:min-h-[180px]">No completed applications</CardContent>
-                      </Card>
-                    )}
-                    {adminApplications.filter(a => a.status === 'completed').map((app) => (
-                      <AdminApplicationCard key={app.id} app={app} onUpdate={updateApplicationStatus} />
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <h4 className="text-sm font-semibold text-muted-foreground mb-1">Rejected</h4>
-                  <div className="space-y-1">
-                    {adminApplications.filter(a => a.status === 'rejected').length === 0 && (
-                      <Card>
-                        <CardContent className="p-4 sm:p-5 pt-4 sm:pt-5 flex items-center justify-center text-sm text-muted-foreground sm:min-h-[180px]">No rejected applications</CardContent>
-                      </Card>
-                    )}
-                    {adminApplications.filter(a => a.status === 'rejected').map((app) => (
-                      <AdminApplicationCard key={app.id} app={app} onUpdate={updateApplicationStatus} />
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Desktop/tablet: multi-column grid */}
-              <div className="hidden sm:grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1 sm:gap-2 lg:gap-4 mt-2">
-                <div className="min-w-0 flex flex-col h-auto lg:h-[520px]">
-                  <h4 className="text-sm font-semibold text-muted-foreground mb-1">Pending</h4>
-                  <div className="space-y-1 sm:space-y-2 lg:flex-1 lg:overflow-y-auto">
-                    {adminApplications.filter(a => a.status === 'pending').length === 0 && (
-                      <Card>
-                        <CardContent className="p-4 sm:p-5 pt-4 sm:pt-5 flex items-center justify-center text-sm text-muted-foreground h-auto sm:min-h-[180px]">No pending applications</CardContent>
-                      </Card>
-                    )}
-                    {adminApplications.filter(a => a.status === 'pending').map((app) => (
-                      <AdminApplicationCard key={app.id} app={app} onUpdate={updateApplicationStatus} />
-                    ))}
-                  </div>
-                </div>
-                <div className="min-w-0 flex flex-col h-auto lg:h-[520px]">
-                  <h4 className="text-sm font-semibold text-muted-foreground mb-1">Approved</h4>
-                  <div className="space-y-1 sm:space-y-2 lg:flex-1 lg:overflow-y-auto">
-                    {adminApplications.filter(a => a.status === 'approved').length === 0 && (
-                      <Card>
-                        <CardContent className="p-4 sm:p-5 pt-4 sm:pt-5 flex items-center justify-center text-sm text-muted-foreground h-auto sm:min-h-[180px]">No approved applications</CardContent>
-                      </Card>
-                    )}
-                    {adminApplications.filter(a => a.status === 'approved').map((app) => (
-                      <AdminApplicationCard key={app.id} app={app} onUpdate={updateApplicationStatus} />
-                    ))}
-                  </div>
-                </div>
-                <div className="min-w-0 flex flex-col h-auto lg:h-[520px]">
-                  <h4 className="text-sm font-semibold text-muted-foreground mb-1">Completed</h4>
-                  <div className="space-y-1 sm:space-y-2 lg:flex-1 lg:overflow-y-auto">
-                    {adminApplications.filter(a => a.status === 'completed').length === 0 && (
-                      <Card>
-                        <CardContent className="p-4 sm:p-5 pt-4 sm:pt-5 flex items-center justify-center text-sm text-muted-foreground h-auto sm:min-h-[180px]">No completed applications</CardContent>
-                      </Card>
-                    )}
-                    {adminApplications.filter(a => a.status === 'completed').map((app) => (
-                      <AdminApplicationCard key={app.id} app={app} onUpdate={updateApplicationStatus} />
-                    ))}
-                  </div>
-                </div>
-                <div className="min-w-0 flex flex-col h-auto lg:h-[520px]">
-                  <h4 className="text-sm font-semibold text-muted-foreground mb-1">Rejected</h4>
-                  <div className="space-y-1 sm:space-y-2 lg:flex-1 lg:overflow-y-auto">
-                    {adminApplications.filter(a => a.status === 'rejected').length === 0 && (
-                      <Card>
-                        <CardContent className="p-4 sm:p-5 pt-4 sm:pt-5 flex items-center justify-center text-sm text-muted-foreground h-auto sm:min-h-[180px]">No rejected applications</CardContent>
-                      </Card>
-                    )}
-                    {adminApplications.filter(a => a.status === 'rejected').map((app) => (
-                      <AdminApplicationCard key={app.id} app={app} onUpdate={updateApplicationStatus} />
-                    ))}
-                  </div>
-                </div>
-              </div>
+                );
+              })}
             </div>
           ) : tasks.length === 0 ? (
             <Card className="col-span-full rounded-2xl border border-border/60 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.03)] dark:shadow-none">
@@ -1240,25 +1162,22 @@ const AdminApplicationCard = ({ app, onUpdate }) => {
   const [hoursInput, setHoursInput] = useState(String(offered || 1));
 
   return (
-    <Card className="flex flex-col overflow-hidden">
-      <CardContent className="p-4 sm:p-5 pt-4 sm:pt-5 flex flex-col gap-3 h-auto sm:min-h-[180px]">
+    <Card className="flex flex-col overflow-hidden rounded-2xl border border-border/60 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.03)] dark:shadow-none">
+      <CardContent className="p-4 sm:p-5 flex flex-col gap-2.5 min-h-[180px] sm:h-[224px]">
         <div className="flex justify-between items-start gap-2">
-          <div>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <h3 className="text-sm sm:text-base font-semibold text-foreground line-clamp-2">{app.title}</h3>
-              {app.is_impromptu && (
-                <span className="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-primary/15 text-primary">
-                  Student-Logged
-                </span>
-              )}
-            </div>
-            <p className="text-sm text-muted-foreground line-clamp-1">{app.first_name} {app.last_name} ({app.student_id || 'N/A'})</p>
+          <div className="min-w-0">
+            <h3 className="text-sm sm:text-base font-semibold text-foreground truncate" title={app.title}>
+              {app.title}
+            </h3>
+            <p className="text-xs text-muted-foreground truncate mt-0.5">
+              {app.first_name} {app.last_name} ({app.student_id || 'N/A'})
+            </p>
           </div>
-          <span className={`px-2 py-1 text-xs font-medium rounded-full shrink-0 ${
-            status === 'approved' ? 'bg-green-100 text-green-800' :
-            status === 'completed' ? 'bg-blue-100 text-blue-800' :
-            status === 'rejected' ? 'bg-red-100 text-red-800' :
-            'bg-yellow-100 text-yellow-800'
+          <span className={`px-2 py-0.5 text-[11px] font-medium rounded-full shrink-0 capitalize ${
+            status === 'approved' ? 'bg-green-100 text-green-800 dark:bg-green-500/15 dark:text-green-400' :
+            status === 'completed' ? 'bg-blue-100 text-blue-800 dark:bg-blue-500/15 dark:text-blue-400' :
+            status === 'rejected' ? 'bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-400' :
+            'bg-yellow-100 text-yellow-800 dark:bg-yellow-500/15 dark:text-yellow-400'
           }`}>
             {status}
           </span>
@@ -1268,13 +1187,22 @@ const AdminApplicationCard = ({ app, onUpdate }) => {
           <p className="text-xs text-muted-foreground line-clamp-2">{app.description}</p>
         )}
 
-        <div className="text-sm text-muted-foreground space-y-1">
-          <div>
-            {app.is_impromptu ? 'Requested Hours: ' : 'Hours Offered: '}
-            <span className="font-medium text-foreground">{offered}</span>
+        <div className="text-xs text-muted-foreground space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <span>
+              {app.is_impromptu ? 'Requested: ' : 'Hours: '}
+              <span className="font-semibold text-foreground tabular-nums">{offered}h</span>
+            </span>
+            {app.is_impromptu && (
+              <span className="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-primary/15 text-primary">
+                Student-Logged
+              </span>
+            )}
           </div>
           {app.is_impromptu && app.supervisor_name && (
-            <div className="text-xs">Teacher: <span className="font-medium text-foreground">{app.supervisor_name}</span></div>
+            <div className="truncate">
+              Teacher: <span className="font-medium text-foreground">{app.supervisor_name}</span>
+            </div>
           )}
         </div>
 
