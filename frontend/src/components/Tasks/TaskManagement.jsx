@@ -29,6 +29,7 @@ const TaskManagement = () => {
   const [showTaskModal, setShowTaskModal] = useState(false);
   const [showLogTaskModal, setShowLogTaskModal] = useState(false);
   const [supervisors, setSupervisors] = useState([]);
+  const [peerStudents, setPeerStudents] = useState([]);
   const [policies, setPolicies] = useState({ allow_student_logged_tasks: true, max_impromptu_hours: 8 });
   const [loading, setLoading] = useState(true);
   const [editingTask, setEditingTask] = useState(null);
@@ -69,10 +70,20 @@ const TaskManagement = () => {
     if (role === 'STUDENT') {
       fetchMyApplications();
       fetchSupervisors();
+      fetchPeerStudents();
     } else if (role === 'ADMIN' || role === 'FACULTY') {
       fetchAdminApplications();
     }
   }, [role, activeTab]);
+
+  const fetchPeerStudents = async () => {
+    try {
+      const res = await axios.get('/api/tasks/students');
+      setPeerStudents(Array.isArray(res.data) ? res.data : []);
+    } catch (error) {
+      console.error('Failed to fetch peer students:', error);
+    }
+  };
 
   const fetchSupervisors = async () => {
     try {
@@ -417,9 +428,30 @@ const TaskManagement = () => {
       hoursOffered: 1,
       location: '',
       taskDate: new Date().toISOString().slice(0, 10),
+      participantIds: [],
     });
+    const [peerSearch, setPeerSearch] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [formError, setFormError] = useState('');
+
+    const togglePeer = (id) => {
+      setFormData((prev) => ({
+        ...prev,
+        participantIds: prev.participantIds.includes(id)
+          ? prev.participantIds.filter((x) => x !== id)
+          : [...prev.participantIds, id],
+      }));
+    };
+
+    const filteredPeers = peerStudents.filter((s) => {
+      const q = peerSearch.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        s.name.toLowerCase().includes(q) ||
+        (s.student_id || '').toLowerCase().includes(q) ||
+        (s.section || '').toLowerCase().includes(q)
+      );
+    });
 
     const handleSubmit = async (e) => {
       e.preventDefault();
@@ -435,6 +467,7 @@ const TaskManagement = () => {
           hoursOffered: Math.max(1, parseInt(formData.hoursOffered, 10) || 1),
           location: formData.location || undefined,
           taskDate: formData.taskDate || undefined,
+          participantIds: formData.participantIds,
         });
         await fetchMyApplications();
         setShowLogTaskModal(false);
@@ -552,6 +585,62 @@ const TaskManagement = () => {
                   onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                   required
                 />
+              </div>
+
+              <div className="sm:col-span-2 space-y-2">
+                <Label className="inline-block">Colleagues / Teammates (optional)</Label>
+                {formData.participantIds.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {formData.participantIds.map((pid) => {
+                      const peer = peerStudents.find((s) => s.id === pid);
+                      if (!peer) return null;
+                      return (
+                        <button
+                          key={pid}
+                          type="button"
+                          onClick={() => togglePeer(pid)}
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-primary/15 text-primary hover:bg-primary/25"
+                        >
+                          <span>{peer.name}</span>
+                          <X className="w-3 h-3" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <Input
+                  type="text"
+                  placeholder="Search classmates by name, ID, or section..."
+                  value={peerSearch}
+                  onChange={(e) => setPeerSearch(e.target.value)}
+                />
+                <div className="max-h-28 overflow-y-auto rounded-md border border-input bg-background divide-y divide-border/50">
+                  {filteredPeers.length === 0 ? (
+                    <div className="px-3 py-2 text-xs text-muted-foreground">No matching students</div>
+                  ) : (
+                    filteredPeers.slice(0, 30).map((s) => {
+                      const selected = formData.participantIds.includes(s.id);
+                      return (
+                        <label
+                          key={s.id}
+                          className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs cursor-pointer hover:bg-muted/40"
+                        >
+                          <span className="truncate text-foreground">
+                            {s.name}
+                            {s.student_id ? ` (${s.student_id})` : ''}
+                            {s.section ? ` · ${s.year_level || ''}${s.section}` : ''}
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={selected}
+                            onChange={() => togglePeer(s.id)}
+                            className="h-3.5 w-3.5 accent-primary shrink-0"
+                          />
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
               </div>
             </div>
 
