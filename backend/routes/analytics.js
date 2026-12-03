@@ -61,8 +61,11 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
       };
     });
 
-    const eventIds = events.map(e => e.id);
-    const totalEventsCount = events.length;
+    const todayEnd = new Date();
+    todayEnd.setHours(23, 59, 59, 999);
+    const pastEvents = events.filter((e) => new Date(e.event_date) <= todayEnd);
+    const eventIds = pastEvents.map(e => e.id);
+    const totalEventsCount = pastEvents.length;
 
     // Overall attendance calculation
     let presentCountAll = 0;
@@ -92,8 +95,8 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
       engagementRate = Math.round(((engagedRes.rows[0]?.count || 0) / studentCount) * 100);
     }
 
-    // 2) FRC Compliance Rate
-    const frcEventIds = events.filter(e => (e.type || '').toString().toUpperCase() === 'FRC').map(e => e.id);
+    // 2) FRC Compliance Rate (past & today FRC events only)
+    const frcEventIds = pastEvents.filter(e => (e.type || '').toString().toUpperCase() === 'FRC').map(e => e.id);
     let frcComplianceRate = 0;
     if (frcEventIds.length > 0 && studentCount > 0) {
       const frcPresentRes = await db.query(`
@@ -102,7 +105,8 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
         JOIN events e ON a.event_id = e.id
         JOIN users u ON a.user_id = u.id
         WHERE LOWER(a.status) = 'present' AND UPPER(e.type) = 'FRC' AND LOWER(u.role) = 'student'
-      `);
+          AND e.id = ANY($1::int[])
+      `, [frcEventIds]);
       frcComplianceRate = Math.round(((frcPresentRes.rows[0]?.count || 0) / (frcEventIds.length * studentCount)) * 100);
     }
 
@@ -123,13 +127,10 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
 
     // 4) Students With Penalty (net > 0 after deductions)
     let penaltyStudentsCount = 0;
-    const todayEnd = new Date();
-    todayEnd.setHours(23, 59, 59, 999);
-    const relevantEvents = events.filter(
+    const relevantEvents = pastEvents.filter(
       (e) =>
-        new Date(e.event_date) <= todayEnd &&
-        ((e.is_mandatory !== false && Number(e.penalty_hours || 0) > 0) ||
-          (e.is_mandatory === false && Number(e.deduction_hours || 0) > 0))
+        (e.is_mandatory !== false && Number(e.penalty_hours || 0) > 0) ||
+        (e.is_mandatory === false && Number(e.deduction_hours || 0) > 0)
     );
     if (relevantEvents.length > 0) {
       const studentsRes = await db.query(`SELECT id FROM users WHERE LOWER(role) = 'student'`);
@@ -158,9 +159,9 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
       absent_count: a.absent_count
     }));
 
-    // Attendance trends by event_date
+    // Attendance trends by event_date (past & today events only)
     const attendanceTrendsMap = new Map();
-    for (const ev of events) {
+    for (const ev of pastEvents) {
       const key = new Date(ev.event_date).toISOString().slice(0, 10);
       const records = attendanceByEvent.get(ev.id) || [];
       const present = records.filter(a => (a.status || '').toLowerCase() === 'present').length;
@@ -180,7 +181,7 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
       if ((row.type || '').toLowerCase() === 'task') entry.hours_rendered += row.hours || 0;
       shTrendsMap.set(key, entry);
     }
-    for (const ev of events) {
+    for (const ev of pastEvents) {
       if (ev.is_mandatory === false) continue;
       const ph = Number(ev.penalty_hours || 0);
       if (!ph || ph <= 0) continue;
