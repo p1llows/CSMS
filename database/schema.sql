@@ -65,6 +65,8 @@ CREATE TABLE tasks (
     start_time TIME,
     end_time TIME,
     status VARCHAR(20) DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'completed', 'cancelled')),
+    is_impromptu BOOLEAN NOT NULL DEFAULT false,
+    submitted_by INTEGER REFERENCES users(id),
     created_by INTEGER REFERENCES users(id),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -78,6 +80,7 @@ CREATE TABLE task_applications (
     status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'completed')),
     hours_rendered INTEGER DEFAULT 0,
     remarks TEXT,
+    supervisor_name VARCHAR(150),
     applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(task_id, user_id)
