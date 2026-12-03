@@ -1,11 +1,13 @@
+import axios from 'axios';
 import { Eye, EyeOff, ArrowRight, Mail, Lock, CalendarCheck, CalendarDays, Briefcase } from 'lucide-react';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
+import AnnouncementBanner from '../components/Layout/AnnouncementBanner.jsx';
 import ThemeToggle from '../components/Layout/ThemeToggle.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
@@ -19,6 +21,13 @@ const Login = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showContact, setShowContact] = useState(false);
+  const [announcement, setAnnouncement] = useState(null);
+
+  useEffect(() => {
+    axios.get('/api/settings/announcement')
+      .then((res) => setAnnouncement(res.data || null))
+      .catch(() => {});
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -214,6 +223,10 @@ const Login = () => {
               Enter your school email and password to continue.
             </p>
           </div>
+
+          {announcement?.show_on_login && (
+            <AnnouncementBanner announcement={announcement} />
+          )}
 
           <form className="space-y-5" onSubmit={handleSubmit}>
             <div className="space-y-4">

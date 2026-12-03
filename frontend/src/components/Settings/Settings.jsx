@@ -47,7 +47,7 @@ const Settings = () => {
         const me = res.data || {};
         setProfile({ name: me.name || '', email: me.email || '' });
         setMeMeta({ schoolId: me.schoolId || '', yearSection: me.yearSection || '' });
-      } catch {}
+      } catch { }
     };
     loadMe();
   }, []);
@@ -64,7 +64,7 @@ const Settings = () => {
           start_date: s.start_date ? s.start_date.slice(0, 10) : '',
           end_date: s.end_date ? s.end_date.slice(0, 10) : ''
         });
-      } catch {}
+      } catch { }
     };
     loadAcad();
   }, [role]);
@@ -78,7 +78,7 @@ const Settings = () => {
       const res = await axios.put('/api/me', payload);
       const updated = res.data || payload;
       setProfile({ name: updated.name || payload.name, email: updated.email || payload.email });
-      try { setUser && setUser((prev) => ({ ...(prev || {}), name: updated.name, email: updated.email })); } catch {}
+      try { setUser && setUser((prev) => ({ ...(prev || {}), name: updated.name, email: updated.email })); } catch { }
       setProfileSuccess('Profile updated');
     } catch (e) {
       setProfileError(e?.response?.data?.error || 'Failed to save profile');
@@ -140,7 +140,7 @@ const Settings = () => {
     'p-5 sm:p-6 space-y-5 rounded-2xl border border-border/60 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.03)] dark:shadow-none';
 
   return (
-    <div className="space-y-8 max-w-5xl">
+    <div className="space-y-6">
       <div>
         <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground mb-1">
           Account &amp; Preferences
@@ -179,12 +179,11 @@ const Settings = () => {
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => setTheme(opt.id)}
-                      className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors ${
-                        active
+                      onClick={(e) => setTheme(opt.id, e)}
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors ${active
                           ? 'bg-card text-foreground shadow-sm'
                           : 'text-muted-foreground hover:text-foreground'
-                      }`}
+                        }`}
                     >
                       <Icon className="h-3.5 w-3.5" />
                       <span>{opt.label}</span>

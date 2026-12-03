@@ -44,9 +44,17 @@ const EventCalendar = () => {
   const [eventToDelete, setEventToDelete] = useState(null);
   const [allEventsStatus, setAllEventsStatus] = useState('all');
   const [allEventsType, setAllEventsType] = useState('all');
+  const [policies, setPolicies] = useState({
+    default_frc_penalty: 3,
+    default_event_penalty: 10,
+    default_allow_half_credit: false,
+  });
 
   useEffect(() => {
     fetchEvents();
+    axios.get('/api/settings/policies')
+      .then((res) => { if (res.data) setPolicies((p) => ({ ...p, ...res.data })); })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -81,11 +89,11 @@ const EventCalendar = () => {
       endTime: '',
       location: '',
       description: '',
-      penaltyHours: 10,
+      penaltyHours: policies.default_event_penalty ?? 10,
       deductionHours: 0,
       isMandatory: true,
       isMultiSession: true,
-      allowHalfCredit: false
+      allowHalfCredit: Boolean(policies.default_allow_half_credit)
     });
     const [submitLoading, setSubmitLoading] = useState(false);
     const [submitError, setSubmitError] = useState('');
@@ -173,7 +181,9 @@ const EventCalendar = () => {
                 <Select
                   value={formData.type}
                   onValueChange={(nextType) => {
-                    const defaultPenalty = nextType === 'FRC' ? 3 : 10;
+                    const defaultPenalty = nextType === 'FRC'
+                      ? (policies.default_frc_penalty ?? 3)
+                      : (policies.default_event_penalty ?? 10);
                     const nextName = nextType === 'FRC' ? formData.eventDate : formData.name;
                     setFormData({
                       ...formData,

@@ -29,6 +29,7 @@ const TaskManagement = () => {
   const [showTaskModal, setShowTaskModal] = useState(false);
   const [showLogTaskModal, setShowLogTaskModal] = useState(false);
   const [supervisors, setSupervisors] = useState([]);
+  const [policies, setPolicies] = useState({ allow_student_logged_tasks: true, max_impromptu_hours: 8 });
   const [loading, setLoading] = useState(true);
   const [editingTask, setEditingTask] = useState(null);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -62,6 +63,9 @@ const TaskManagement = () => {
 
   useEffect(() => {
     fetchTasks();
+    axios.get('/api/settings/policies')
+      .then((res) => { if (res.data) setPolicies((p) => ({ ...p, ...res.data })); })
+      .catch(() => {});
     if (role === 'STUDENT') {
       fetchMyApplications();
       fetchSupervisors();
@@ -512,6 +516,7 @@ const TaskManagement = () => {
                 <Input
                   type="number"
                   min="1"
+                  max={policies.max_impromptu_hours || 8}
                   value={formData.hoursOffered}
                   onChange={(e) => setFormData({ ...formData, hoursOffered: e.target.value })}
                   required
@@ -679,7 +684,7 @@ const TaskManagement = () => {
             Create Task
           </Button>
         )}
-        {user && role === 'STUDENT' && (
+        {user && role === 'STUDENT' && policies.allow_student_logged_tasks !== false && (
           <Button onClick={() => setShowLogTaskModal(true)} size="sm" className="rounded-full px-4 gap-1.5">
             <Plus className="w-3.5 h-3.5" />
             Log Completed Task

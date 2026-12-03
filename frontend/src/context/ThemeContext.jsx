@@ -47,24 +47,22 @@ export const ThemeProvider = ({ children }) => {
     }
   }, [theme]);
 
-  const toggleTheme = (event) => {
-    const nextTheme =
-      theme === 'light'
-        ? 'dark'
-        : theme === 'dark'
-        ? 'light'
-        : resolvedTheme === 'dark'
-        ? 'light'
-        : 'dark';
-
+  const applyThemeWithWave = (nextTheme, event) => {
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+    const effective =
+      nextTheme === 'system'
+        ? (typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+        : nextTheme;
+
     if (
+      !event ||
       typeof document === 'undefined' ||
       typeof document.startViewTransition !== 'function' ||
-      prefersReducedMotion
+      prefersReducedMotion ||
+      effective === resolvedTheme
     ) {
       setTheme(nextTheme);
       return;
@@ -81,9 +79,9 @@ export const ThemeProvider = ({ children }) => {
     const transition = document.startViewTransition(() => {
       const root = window.document.documentElement;
       root.classList.remove('light', 'dark');
-      root.classList.add(nextTheme);
+      root.classList.add(effective);
       flushSync(() => {
-        setResolvedTheme(nextTheme);
+        setResolvedTheme(effective);
         setTheme(nextTheme);
       });
     });
@@ -105,8 +103,24 @@ export const ThemeProvider = ({ children }) => {
     });
   };
 
+  const toggleTheme = (event) => {
+    const nextTheme =
+      theme === 'light'
+        ? 'dark'
+        : theme === 'dark'
+        ? 'light'
+        : resolvedTheme === 'dark'
+        ? 'light'
+        : 'dark';
+    applyThemeWithWave(nextTheme, event);
+  };
+
+  const setThemeWithWave = (nextTheme, event) => {
+    applyThemeWithWave(nextTheme, event);
+  };
+
   return (
-    <ThemeContext.Provider value={{ theme, setTheme, resolvedTheme, toggleTheme }}>
+    <ThemeContext.Provider value={{ theme, setTheme: setThemeWithWave, resolvedTheme, toggleTheme }}>
       {children}
     </ThemeContext.Provider>
   );
