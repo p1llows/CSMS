@@ -16,6 +16,7 @@ const AttendanceManagement = () => {
   const [attendance, setAttendance] = useState([]);
   const [events, setEvents] = useState([]);
   const [students, setStudents] = useState([]);
+  const [renderedHoursMap, setRenderedHoursMap] = useState({});
   const [searchTerm, setSearchTerm] = useState('');
   const [eventTypeFilter, setEventTypeFilter] = useState('all');
   const [loading, setLoading] = useState(true);
@@ -39,12 +40,22 @@ const AttendanceManagement = () => {
   useEffect(() => {
     fetchAttendance();
     fetchEvents();
+    fetchRenderedHours();
     // Only Admin/Faculty should fetch all students; normalize role to uppercase
     const role = (user?.role || '').toString().toUpperCase();
     if (role !== 'STUDENT') {
       fetchStudents();
     }
   }, [user]);
+
+  const fetchRenderedHours = async () => {
+    try {
+      const response = await axios.get('/api/attendance/rendered-hours');
+      setRenderedHoursMap(response.data && typeof response.data === 'object' ? response.data : {});
+    } catch (error) {
+      console.error('Failed to fetch rendered hours:', error);
+    }
+  };
 
   const fetchAttendance = async () => {
     try {
@@ -566,6 +577,8 @@ const AttendanceManagement = () => {
 
   const renderStudentRow = (student, isMatrix) => {
     const penalty = computeTotalPenalty(student.id);
+    const rendered = Number(renderedHoursMap[student.id] || 0);
+    const remaining = Math.max(0, penalty - rendered);
     return (
       <tr key={student.id} className="hover:bg-muted/35 transition-colors">
         <td className="sticky left-0 bg-card pl-4 pr-3 py-3 whitespace-nowrap z-10 min-w-[165px] sm:min-w-[190px] border-r border-border/60 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.06)] dark:shadow-none">
@@ -674,16 +687,34 @@ const AttendanceManagement = () => {
             </td>
           );
         })}
-        <td className="sticky right-0 bg-card pl-3 pr-4 py-3 whitespace-nowrap text-right align-middle w-24 z-10 border-l border-border/60 shadow-[-2px_0_6px_-2px_rgba(0,0,0,0.06)] dark:shadow-none">
-          <span
-            className={`inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-xs font-semibold tabular-nums ${
-              penalty > 0
-                ? 'bg-rose-500/15 text-rose-700 dark:text-rose-400'
-                : 'bg-muted text-muted-foreground'
-            }`}
-          >
-            {penalty}h
-          </span>
+        <td className="sticky right-0 bg-card p-0 whitespace-nowrap align-middle w-[184px] min-w-[184px] z-10 border-l border-border/60 shadow-[-2px_0_6px_-2px_rgba(0,0,0,0.06)] dark:shadow-none">
+          <div className="grid grid-cols-2 divide-x divide-border/60 h-full items-center">
+            <div className="px-3 py-3 text-right">
+              <span
+                className={`inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-xs font-semibold tabular-nums ${
+                  penalty > 0
+                    ? 'bg-rose-500/15 text-rose-700 dark:text-rose-400'
+                    : 'bg-muted text-muted-foreground'
+                }`}
+              >
+                {penalty}h
+              </span>
+            </div>
+            <div className="pl-3 pr-4 py-3 text-right">
+              <span
+                title={rendered > 0 ? `${penalty}h penalty - ${rendered}h rendered` : undefined}
+                className={`inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-xs font-semibold tabular-nums ${
+                  remaining > 0
+                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+                    : penalty > 0
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                    : 'bg-muted text-muted-foreground'
+                }`}
+              >
+                {remaining}h
+              </span>
+            </div>
+          </div>
         </td>
       </tr>
     );
@@ -710,7 +741,7 @@ const AttendanceManagement = () => {
             </div>
           </td>
           <td colSpan={totalEventCols} className="bg-card px-3 py-2" />
-          <td className="sticky right-0 bg-card z-20 border-l border-border/60" />
+          <td className="sticky right-0 bg-card w-[184px] min-w-[184px] z-20 border-l border-border/60" />
         </tr>
         {!isCollapsed && students.map((student) => renderStudentRow(student, isMatrix))}
       </React.Fragment>
@@ -760,9 +791,12 @@ const AttendanceManagement = () => {
                 )}
                 <th
                   rowSpan={hasExpandedOther ? 3 : 2}
-                  className="sticky right-0 bg-muted pl-3 pr-4 py-3 text-right text-[11px] font-semibold text-muted-foreground uppercase tracking-[0.12em] w-24 z-30 border-l border-border/60 shadow-[-2px_0_6px_-2px_rgba(0,0,0,0.06)] dark:shadow-none"
+                  className="sticky right-0 bg-muted p-0 w-[184px] min-w-[184px] z-30 border-l border-border/60 shadow-[-2px_0_6px_-2px_rgba(0,0,0,0.06)] dark:shadow-none"
                 >
-                  Penalty
+                  <div className="grid grid-cols-2 divide-x divide-border/60 h-full items-center text-[11px] font-semibold text-muted-foreground uppercase tracking-[0.12em]">
+                    <div className="px-3 py-3 text-right">Penalty</div>
+                    <div className="pl-3 pr-4 py-3 text-right">Remaining</div>
+                  </div>
                 </th>
               </tr>
               <tr>
@@ -876,7 +910,7 @@ const AttendanceManagement = () => {
                         Year Level {year} <span className="text-muted-foreground font-normal">({total})</span>
                       </td>
                       <td colSpan={totalEventCols} className="bg-muted px-3 py-2" />
-                      <td className="sticky right-0 bg-muted z-30 border-l border-border/60" />
+                      <td className="sticky right-0 bg-muted w-[184px] min-w-[184px] z-30 border-l border-border/60" />
                     </tr>
                     {sections.map(({ section, students }) =>
                       renderSectionGroup(year, section, students, modePrefix, isMatrix)
@@ -1085,6 +1119,8 @@ const AttendanceManagement = () => {
                   return { ev, rec, isMulti, upcomingUnrecorded, status, isHalf };
                 });
                 totalPenalty = Math.max(0, totalPenalty);
+                const renderedHours = Number(renderedHoursMap[studentId] || 0);
+                const remainingHours = Math.max(0, totalPenalty - renderedHours);
 
                 const filteredCards = enriched.filter(({ ev, status }) => {
                   if (term) {
@@ -1098,8 +1134,8 @@ const AttendanceManagement = () => {
 
                 return (
                   <div className="space-y-4">
-                    {/* 3-Stat Summary Strip */}
-                    <div className="grid grid-cols-3 rounded-2xl border border-border/60 bg-card divide-x divide-border/60 text-center py-3 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none">
+                    {/* 4-Stat Summary Strip */}
+                    <div className="grid grid-cols-4 rounded-2xl border border-border/60 bg-card divide-x divide-border/60 text-center py-3 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none">
                       <div>
                         <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Present</div>
                         <div className="text-lg font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">{presentCount}</div>
@@ -1111,6 +1147,10 @@ const AttendanceManagement = () => {
                       <div>
                         <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Penalty</div>
                         <div className="text-lg font-semibold text-foreground tabular-nums">{totalPenalty}h</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Remaining</div>
+                        <div className="text-lg font-semibold text-amber-600 dark:text-amber-400 tabular-nums">{remainingHours}h</div>
                       </div>
                     </div>
 
