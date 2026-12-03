@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "description": "Community Service Monitoring System",
   "scripts": {
+    "dev": "node scripts/dev.js dev",
+    "start": "node scripts/dev.js start",
     "backend:dev": "npm --prefix backend run dev",
     "backend:start": "npm --prefix backend start",
     "frontend:dev": "npm --prefix frontend run dev",
