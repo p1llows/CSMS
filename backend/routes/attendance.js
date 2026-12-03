@@ -6,6 +6,8 @@ const db = require('../config/database');
 const { authenticateToken, requireAdmin, requireAdminOrFaculty } = require('../middleware/auth');
 const { attendanceImportSchema, paginationSchema } = require('../utils/validation');
 const { calculateStudentStats } = require('../utils/studentStats');
+const { logActivity } = require('../utils/activityLogger');
+const { DEFAULT_POLICIES, getSetting } = require('../utils/appSettings');
 
 const router = express.Router();
 const upload = multer({ dest: 'uploads/csv/' });
@@ -171,8 +173,19 @@ router.post('/', authenticateToken, async (req, res) => {
       return res.status(400).json({ error: 'Missing eventId or userId' });
     }
 
-    const evRes = await db.query('SELECT type, is_multi_session FROM events WHERE id = $1', [event_id]);
+    const evRes = await db.query('SELECT name, type, event_date, is_multi_session FROM events WHERE id = $1', [event_id]);
     const ev = evRes.rows[0];
+    if (!ev) {
+      return res.status(404).json({ error: 'Event not found' });
+    }
+    const policies = await getSetting('app_policies', DEFAULT_POLICIES);
+    if (policies.lock_past_attendance && (req.user?.role || '').toUpperCase() !== 'ADMIN') {
+      const evDateStr = ev.event_date ? new Date(ev.event_date).toISOString().slice(0, 10) : '';
+      const todayStr = new Date().toISOString().slice(0, 10);
+      if (evDateStr && evDateStr < todayStr) {
+        return res.status(403).json({ error: 'Attendance for past events is locked by admin policy' });
+      }
+    }
     const evType = (ev?.type || '').toString().toUpperCase();
     const isMultiSession = ev?.is_multi_session !== undefined && ev?.is_multi_session !== null
       ? Boolean(ev.is_multi_session)
@@ -224,6 +237,14 @@ router.post('/', authenticateToken, async (req, res) => {
       req.user?.id || null
     ]);
     const record = result.rows[0];
+
+    logActivity({
+      user: req.user,
+      action: 'attendance.record',
+      entityType: 'attendance',
+      entityId: `${user_id}-${event_id}`,
+      details: { event_id, event_name: ev.name, user_id, status: normalizedStatus },
+    });
 
     res.json({
       user_id: record.user_id,

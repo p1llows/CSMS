@@ -2,6 +2,8 @@ const express = require('express');
 const db = require('../config/database');
 const { authenticateToken, requireAdminOrFaculty } = require('../middleware/auth');
 const { paginationSchema } = require('../utils/validation');
+const { logActivity } = require('../utils/activityLogger');
+const { DEFAULT_POLICIES, getSetting } = require('../utils/appSettings');
 
 const router = express.Router();
 
@@ -133,12 +135,21 @@ router.post('/impromptu', authenticateToken, async (req, res) => {
     return res.status(403).json({ error: 'Students only' });
   }
 
+  const policies = await getSetting('app_policies', DEFAULT_POLICIES);
+  if (!policies.allow_student_logged_tasks) {
+    return res.status(403).json({ error: 'Student-logged tasks are currently disabled by admin policy' });
+  }
+
   const { title, description, supervisorId, supervisorName, hoursOffered, location, taskDate } = req.body || {};
   const cleanTitle = (title || '').toString().trim();
   const cleanDesc = (description || '').toString().trim();
   const hours = Number(hoursOffered);
+  const maxHours = Number(policies.max_impromptu_hours || 8);
   if (!cleanTitle || !cleanDesc || !Number.isInteger(hours) || hours < 1) {
     return res.status(400).json({ error: 'Title, description, and valid hours (>= 1) are required' });
+  }
+  if (hours > maxHours) {
+    return res.status(400).json({ error: `Requested hours cannot exceed the policy limit (${maxHours}h)` });
   }
 
   let resolvedCreatorId = null;
@@ -184,6 +195,14 @@ router.post('/impromptu', authenticateToken, async (req, res) => {
       [task.id, req.user.id, hours, resolvedSupervisorName]
     );
     await client.query('COMMIT');
+
+    logActivity({
+      user: req.user,
+      action: 'task.impromptu_submit',
+      entityType: 'task',
+      entityId: task.id,
+      details: { title: task.title, hours, supervisor: resolvedSupervisorName },
+    });
 
     res.status(201).json({
       id: appRes.rows[0].id,
@@ -672,6 +691,14 @@ router.put('/applications/:applicationId', authenticateToken, requireAdminOrFacu
     }
 
     await client.query('COMMIT');
+
+    logActivity({
+      user: req.user,
+      action: `task.application_${updated.status}`,
+      entityType: 'task_application',
+      entityId: updated.id,
+      details: { task_id: submission.task_id, student_id: submission.user_id, hours_rendered: hoursRecorded },
+    });
 
     res.json({ id: updated.id, status: updated.status, hours_rendered: hoursRecorded });
   } catch (error) {

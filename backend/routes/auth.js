@@ -5,6 +5,7 @@ const db = require('../config/database');
 const { loginSchema, userCreateSchema } = require('../utils/validation');
 const { authenticateToken } = require('../middleware/auth');
 const { getAdvisedSections } = require('../utils/adviserSections');
+const { logActivity } = require('../utils/activityLogger');
 
 const router = express.Router();
 
@@ -59,6 +60,7 @@ router.post('/login', async (req, res) => {
     };
 
     res.json({ token, user: mappedUser });
+    logActivity({ user: mappedUser, action: 'auth.login', entityType: 'user', entityId: mappedUser.id });
   } catch (error) {
     console.error('Login error:', error);
     if (error.name === 'ZodError') {

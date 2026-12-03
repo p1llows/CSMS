@@ -3,6 +3,8 @@ const bcrypt = require('bcryptjs');
 const { z } = require('zod');
 const db = require('../config/database');
 const { authenticateToken, requireAdmin } = require('../middleware/auth');
+const { logActivity } = require('../utils/activityLogger');
+const { DEFAULT_POLICIES, DEFAULT_ANNOUNCEMENT, getSetting, setSetting } = require('../utils/appSettings');
 
 const router = express.Router();
 
@@ -159,10 +161,103 @@ router.put('/settings/academic-year', authenticateToken, requireAdmin, async (re
       [JSON.stringify(value)]
     );
 
+    await logActivity({
+      user: req.user,
+      action: 'settings.update_academic_year',
+      entityType: 'settings',
+      details: value,
+    });
+
     res.json(value);
   } catch (error) {
     console.error('Save academic year error:', error);
     res.status(500).json({ error: 'Failed to save academic year settings' });
+  }
+});
+
+const policiesSchema = z.object({
+  default_frc_penalty: z.coerce.number().int().min(0).max(100),
+  default_event_penalty: z.coerce.number().int().min(0).max(100),
+  default_required_hours: z.coerce.number().int().min(0).max(1000),
+  default_allow_half_credit: z.coerce.boolean(),
+  allow_student_logged_tasks: z.coerce.boolean(),
+  max_impromptu_hours: z.coerce.number().int().min(1).max(100),
+  lock_past_attendance: z.coerce.boolean(),
+});
+
+// GET /api/settings/policies
+router.get('/settings/policies', authenticateToken, async (req, res) => {
+  try {
+    await ensureSettingsTable();
+    const policies = await getSetting('app_policies', DEFAULT_POLICIES);
+    res.json(policies);
+  } catch (error) {
+    console.error('Get policies error:', error);
+    res.status(500).json({ error: 'Failed to fetch policy settings' });
+  }
+});
+
+// PUT /api/settings/policies
+router.put('/settings/policies', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const parsed = policiesSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || 'Invalid policy settings' });
+    }
+    await ensureSettingsTable();
+    await setSetting('app_policies', parsed.data);
+    await logActivity({
+      user: req.user,
+      action: 'settings.update_policies',
+      entityType: 'settings',
+      details: parsed.data,
+    });
+    res.json(parsed.data);
+  } catch (error) {
+    console.error('Save policies error:', error);
+    res.status(500).json({ error: 'Failed to save policy settings' });
+  }
+});
+
+const announcementSchema = z.object({
+  enabled: z.coerce.boolean(),
+  title: z.string().trim().max(120).optional().default(''),
+  message: z.string().trim().max(500).optional().default(''),
+  variant: z.enum(['info', 'warning', 'success']).optional().default('info'),
+  show_on_login: z.coerce.boolean().optional().default(false),
+});
+
+// GET /api/settings/announcement (public so Login page can display it)
+router.get('/settings/announcement', async (req, res) => {
+  try {
+    await ensureSettingsTable();
+    const announcement = await getSetting('announcement', DEFAULT_ANNOUNCEMENT);
+    res.json(announcement);
+  } catch (error) {
+    console.error('Get announcement error:', error);
+    res.status(500).json({ error: 'Failed to fetch announcement' });
+  }
+});
+
+// PUT /api/settings/announcement
+router.put('/settings/announcement', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const parsed = announcementSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || 'Invalid announcement data' });
+    }
+    await ensureSettingsTable();
+    await setSetting('announcement', parsed.data);
+    await logActivity({
+      user: req.user,
+      action: 'settings.update_announcement',
+      entityType: 'settings',
+      details: parsed.data,
+    });
+    res.json(parsed.data);
+  } catch (error) {
+    console.error('Save announcement error:', error);
+    res.status(500).json({ error: 'Failed to save announcement' });
   }
 });
 

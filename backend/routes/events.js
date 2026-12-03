@@ -2,6 +2,7 @@ const express = require('express');
 const db = require('../config/database');
 const { authenticateToken, requireAdmin, requireAdminOrFaculty } = require('../middleware/auth');
 const { paginationSchema, dateRangeSchema } = require('../utils/validation');
+const { logActivity } = require('../utils/activityLogger');
 
 const router = express.Router();
 
@@ -185,7 +186,15 @@ router.post('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
       req.user.id || null
     ]);
 
-    res.status(201).json(mapEvent(result.rows[0]));
+    const created = mapEvent(result.rows[0]);
+    logActivity({
+      user: req.user,
+      action: 'event.create',
+      entityType: 'event',
+      entityId: created.id,
+      details: { name: created.name, type: created.type, event_date: created.event_date },
+    });
+    res.status(201).json(created);
   } catch (error) {
     console.error('Create event error:', error);
     res.status(500).json({ error: 'Failed to create event' });
@@ -306,7 +315,15 @@ router.put('/:id', authenticateToken, requireAdminOrFaculty, async (req, res) =>
       return res.status(404).json({ error: 'Event not found' });
     }
 
-    res.json(mapEvent(result.rows[0]));
+    const updated = mapEvent(result.rows[0]);
+    logActivity({
+      user: req.user,
+      action: 'event.update',
+      entityType: 'event',
+      entityId: updated.id,
+      details: { name: updated.name, type: updated.type, event_date: updated.event_date },
+    });
+    res.json(updated);
   } catch (error) {
     console.error('Update event error:', error);
     res.status(500).json({ error: 'Failed to update event' });
@@ -321,7 +338,15 @@ router.patch('/:id/archive', authenticateToken, requireAdmin, async (req, res) =
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Event not found' });
     }
-    res.json(mapEvent(result.rows[0]));
+    const updated = mapEvent(result.rows[0]);
+    logActivity({
+      user: req.user,
+      action: 'event.update',
+      entityType: 'event',
+      entityId: updated.id,
+      details: { name: updated.name, type: updated.type, event_date: updated.event_date },
+    });
+    res.json(updated);
   } catch (error) {
     console.error('Archive event error:', error);
     res.status(500).json({ error: 'Failed to archive event' });

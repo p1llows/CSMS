@@ -6,6 +6,7 @@ const db = require('../config/database');
 const { authenticateToken, requireAdminOrFaculty, requireAdmin } = require('../middleware/auth');
 const { paginationSchema, userCreateSchema, userUpdateSchema } = require('../utils/validation');
 const { getAdvisedSections, getAdvisedSectionsMap, setAdvisedSections } = require('../utils/adviserSections');
+const { logActivity } = require('../utils/activityLogger');
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
@@ -319,6 +320,14 @@ router.post('/', authenticateToken, requireAdmin, async (req, res) => {
       createdAt: created.created_at
     };
 
+    logActivity({
+      user: req.user,
+      action: 'user.create',
+      entityType: 'user',
+      entityId: mappedUser.id,
+      details: { email: mappedUser.email, role: mappedUser.role },
+    });
+
     res.status(201).json({ user: mappedUser });
   } catch (error) {
     console.error('Create user error:', error);
@@ -459,6 +468,12 @@ router.delete('/:id', authenticateToken, requireAdmin, async (req, res) => {
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'User not found' });
     }
+    logActivity({
+      user: req.user,
+      action: 'user.delete',
+      entityType: 'user',
+      entityId: id,
+    });
     res.json({ message: 'User deleted successfully' });
   } catch (error) {
     console.error('Delete user error:', error);
