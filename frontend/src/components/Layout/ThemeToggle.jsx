@@ -14,7 +14,7 @@ const ThemeToggle = ({ className = '' }) => {
       type="button"
       variant="ghost"
       size="icon"
-      onClick={toggleTheme}
+      onClick={(e) => toggleTheme(e)}
       aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
       title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
       className={className}
