@@ -126,6 +126,39 @@ router.post('/test', authenticateToken, async (req, res) => {
   }
 });
 
+// Get approved task service hours per student (for Remaining Hours calculation)
+router.get('/rendered-hours', authenticateToken, async (req, res) => {
+  try {
+    const role = (req.user?.role || '').toString().toUpperCase();
+    if (role === 'STUDENT') {
+      const result = await db.query(
+        `SELECT COALESCE(SUM(sh.hours), 0)::int AS total
+         FROM service_hours sh
+         JOIN tasks t ON sh.source_id = t.id
+         WHERE sh.user_id = $1 AND LOWER(sh.type) = 'task' AND LOWER(sh.source_type) = 'task'`,
+        [req.user.id]
+      );
+      return res.json({ [req.user.id]: result.rows[0]?.total || 0 });
+    }
+
+    const result = await db.query(
+      `SELECT sh.user_id, COALESCE(SUM(sh.hours), 0)::int AS total
+       FROM service_hours sh
+       JOIN tasks t ON sh.source_id = t.id
+       WHERE LOWER(sh.type) = 'task' AND LOWER(sh.source_type) = 'task'
+       GROUP BY sh.user_id`
+    );
+    const map = {};
+    for (const row of result.rows) {
+      map[row.user_id] = row.total || 0;
+    }
+    return res.json(map);
+  } catch (error) {
+    console.error('Get rendered hours error:', error);
+    res.status(500).json({ error: 'Failed to fetch rendered hours' });
+  }
+});
+
 // Create/update attendance record
 router.post('/', authenticateToken, async (req, res) => {
   try {
