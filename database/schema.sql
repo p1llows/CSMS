@@ -111,6 +111,26 @@ CREATE TABLE faculty_adviser_sections (
 CREATE UNIQUE INDEX idx_faculty_adviser_sections_unique
     ON faculty_adviser_sections (faculty_id, COALESCE(year_level, 0), LOWER(section));
 
+-- Activity Logs table
+CREATE TABLE activity_logs (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    actor_name VARCHAR(200),
+    actor_role VARCHAR(30),
+    action VARCHAR(100) NOT NULL,
+    entity_type VARCHAR(50),
+    entity_id VARCHAR(50),
+    details JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- System Settings table
+CREATE TABLE system_settings (
+    key VARCHAR(100) PRIMARY KEY,
+    value JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Create indexes for better performance
 CREATE INDEX idx_users_role ON users(role);
 CREATE INDEX idx_users_student_id ON users(student_id);
