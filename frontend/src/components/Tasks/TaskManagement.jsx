@@ -27,6 +27,8 @@ const TaskManagement = () => {
   const [myApplications, setMyApplications] = useState([]);
   const [adminApplications, setAdminApplications] = useState([]);
   const [showTaskModal, setShowTaskModal] = useState(false);
+  const [showLogTaskModal, setShowLogTaskModal] = useState(false);
+  const [supervisors, setSupervisors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editingTask, setEditingTask] = useState(null);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -62,10 +64,20 @@ const TaskManagement = () => {
     fetchTasks();
     if (role === 'STUDENT') {
       fetchMyApplications();
+      fetchSupervisors();
     } else if (role === 'ADMIN' || role === 'FACULTY') {
       fetchAdminApplications();
     }
   }, [role, activeTab]);
+
+  const fetchSupervisors = async () => {
+    try {
+      const res = await axios.get('/api/tasks/supervisors');
+      setSupervisors(Array.isArray(res.data) ? res.data : []);
+    } catch (error) {
+      console.error('Failed to fetch supervisors:', error);
+    }
+  };
 
   // When student views Applications/My Tasks, mark current approved/rejected/completed as seen (store last updated_at)
   useEffect(() => {
@@ -392,6 +404,164 @@ const TaskManagement = () => {
     );
   };
 
+  const LogCompletedTaskModal = () => {
+    const [formData, setFormData] = useState({
+      title: '',
+      description: '',
+      supervisorId: '',
+      supervisorName: '',
+      hoursOffered: 1,
+      location: '',
+      taskDate: new Date().toISOString().slice(0, 10),
+    });
+    const [submitting, setSubmitting] = useState(false);
+    const [formError, setFormError] = useState('');
+
+    const handleSubmit = async (e) => {
+      e.preventDefault();
+      setFormError('');
+      try {
+        setSubmitting(true);
+        const isOther = formData.supervisorId === '__other__';
+        await axios.post('/api/tasks/impromptu', {
+          title: formData.title,
+          description: formData.description,
+          supervisorId: !isOther && formData.supervisorId ? Number(formData.supervisorId) : undefined,
+          supervisorName: isOther ? formData.supervisorName : undefined,
+          hoursOffered: Math.max(1, parseInt(formData.hoursOffered, 10) || 1),
+          location: formData.location || undefined,
+          taskDate: formData.taskDate || undefined,
+        });
+        await fetchMyApplications();
+        setShowLogTaskModal(false);
+        setActiveTab('applications');
+        try { window.dispatchEvent(new Event('tasks:refresh')); } catch {}
+        setNotice({
+          open: true,
+          title: 'Task Submitted',
+          message: 'Your completed task has been submitted for teacher/admin verification.',
+        });
+      } catch (error) {
+        console.error('Failed to log completed task:', error);
+        setFormError(error?.response?.data?.error || 'Failed to submit completed task');
+      } finally {
+        setSubmitting(false);
+      }
+    };
+
+    return (
+      <Dialog open={showLogTaskModal} onOpenChange={setShowLogTaskModal}>
+        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Log Completed Task</DialogTitle>
+            <DialogDescription>
+              Submit a task you already completed for a teacher to verify and credit your service hours.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSubmit} className="space-y-3.5">
+            {formError && (
+              <div className="text-sm text-destructive bg-destructive/10 border border-destructive/20 rounded-md p-2.5">
+                {formError}
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2">
+                <Label className="mb-1 inline-block">Task Title</Label>
+                <Input
+                  type="text"
+                  placeholder="e.g. Cleaned Computer Lab 2"
+                  value={formData.title}
+                  onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                  required
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <Label className="mb-1 inline-block">Supervising Teacher</Label>
+                <select
+                  value={formData.supervisorId}
+                  onChange={(e) => setFormData({ ...formData, supervisorId: e.target.value })}
+                  required
+                  className="h-10 w-full rounded-md border border-input bg-background text-foreground px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="">Select teacher / staff...</option>
+                  {supervisors.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.role})
+                    </option>
+                  ))}
+                  <option value="__other__">Other (enter name)</option>
+                </select>
+              </div>
+
+              {formData.supervisorId === '__other__' && (
+                <div className="sm:col-span-2">
+                  <Label className="mb-1 inline-block">Teacher Name</Label>
+                  <Input
+                    type="text"
+                    placeholder="Enter teacher's full name"
+                    value={formData.supervisorName}
+                    onChange={(e) => setFormData({ ...formData, supervisorName: e.target.value })}
+                    required
+                  />
+                </div>
+              )}
+
+              <div>
+                <Label className="mb-1 inline-block">Equivalent Hours</Label>
+                <Input
+                  type="number"
+                  min="1"
+                  value={formData.hoursOffered}
+                  onChange={(e) => setFormData({ ...formData, hoursOffered: e.target.value })}
+                  required
+                />
+              </div>
+
+              <div>
+                <Label className="mb-1 inline-block">Date Completed</Label>
+                <Input
+                  type="date"
+                  value={formData.taskDate}
+                  onChange={(e) => setFormData({ ...formData, taskDate: e.target.value })}
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <Label className="mb-1 inline-block">Location (optional)</Label>
+                <Input
+                  type="text"
+                  placeholder="e.g. CCS Lab 2"
+                  value={formData.location}
+                  onChange={(e) => setFormData({ ...formData, location: e.target.value })}
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <Label className="mb-1 inline-block">What You Did</Label>
+                <textarea
+                  rows="2"
+                  placeholder="Briefly describe the task completed..."
+                  className="w-full border border-input bg-background text-foreground rounded-md px-3 py-2 text-sm"
+                  value={formData.description}
+                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end space-x-3 pt-2">
+              <Button type="button" variant="ghost" onClick={() => setShowLogTaskModal(false)}>Cancel</Button>
+              <Button type="submit" disabled={submitting}>
+                {submitting ? 'Submitting...' : 'Submit for Verification'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+    );
+  };
+
   const EditTaskModal = ({ task }) => {
     const [formData, setFormData] = useState({
       title: task.title || '',
@@ -507,6 +677,12 @@ const TaskManagement = () => {
           <Button onClick={() => setShowTaskModal(true)} size="sm" className="rounded-full px-4 gap-1.5">
             <Plus className="w-3.5 h-3.5" />
             Create Task
+          </Button>
+        )}
+        {user && role === 'STUDENT' && (
+          <Button onClick={() => setShowLogTaskModal(true)} size="sm" className="rounded-full px-4 gap-1.5">
+            <Plus className="w-3.5 h-3.5" />
+            Log Completed Task
           </Button>
         )}
       </div>
@@ -1019,6 +1195,7 @@ const TaskManagement = () => {
       )}
 
       {showTaskModal && <TaskModal />}
+      {showLogTaskModal && <LogCompletedTaskModal />}
       {showEditModal && editingTask && <EditTaskModal task={editingTask} />}
 
       {/* Delete Task Confirmation */}
@@ -1059,17 +1236,25 @@ const TaskManagement = () => {
 // Admin/Faculty application management card
 const AdminApplicationCard = ({ app, onUpdate }) => {
   const status = app.status;
-  const offered = app.hours_offered || 0;
+  const offered = app.hours_rendered || app.hours_offered || 0;
+  const [hoursInput, setHoursInput] = useState(String(offered || 1));
 
   return (
     <Card className="flex flex-col overflow-hidden">
       <CardContent className="p-4 sm:p-5 pt-4 sm:pt-5 flex flex-col gap-3 h-auto sm:min-h-[180px]">
-        <div className="flex justify-between items-start">
+        <div className="flex justify-between items-start gap-2">
           <div>
-            <h3 className="text-sm sm:text-base font-semibold text-foreground line-clamp-2">{app.title}</h3>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <h3 className="text-sm sm:text-base font-semibold text-foreground line-clamp-2">{app.title}</h3>
+              {app.is_impromptu && (
+                <span className="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-primary/15 text-primary">
+                  Student-Logged
+                </span>
+              )}
+            </div>
             <p className="text-sm text-muted-foreground line-clamp-1">{app.first_name} {app.last_name} ({app.student_id || 'N/A'})</p>
           </div>
-          <span className={`px-2 py-1 text-xs font-medium rounded-full ${
+          <span className={`px-2 py-1 text-xs font-medium rounded-full shrink-0 ${
             status === 'approved' ? 'bg-green-100 text-green-800' :
             status === 'completed' ? 'bg-blue-100 text-blue-800' :
             status === 'rejected' ? 'bg-red-100 text-red-800' :
@@ -1079,12 +1264,43 @@ const AdminApplicationCard = ({ app, onUpdate }) => {
           </span>
         </div>
 
-        <div className="text-sm text-muted-foreground">
-          <div>Hours Offered: <span className="font-medium text-foreground">{offered}</span></div>
+        {app.is_impromptu && app.description && (
+          <p className="text-xs text-muted-foreground line-clamp-2">{app.description}</p>
+        )}
+
+        <div className="text-sm text-muted-foreground space-y-1">
+          <div>
+            {app.is_impromptu ? 'Requested Hours: ' : 'Hours Offered: '}
+            <span className="font-medium text-foreground">{offered}</span>
+          </div>
+          {app.is_impromptu && app.supervisor_name && (
+            <div className="text-xs">Teacher: <span className="font-medium text-foreground">{app.supervisor_name}</span></div>
+          )}
         </div>
 
-        <div className="flex justify-end gap-2 mt-auto">
-          {status === 'pending' && (
+        <div className="flex flex-wrap items-center justify-end gap-2 mt-auto">
+          {status === 'pending' && app.is_impromptu && (
+            <>
+              <div className="flex items-center gap-1.5 mr-auto">
+                <Label className="text-xs text-muted-foreground">Hours</Label>
+                <Input
+                  type="number"
+                  min="1"
+                  value={hoursInput}
+                  onChange={(e) => setHoursInput(e.target.value)}
+                  className="w-16 h-8 text-xs"
+                />
+              </div>
+              <Button variant="ghost" size="sm" onClick={() => onUpdate(app.id, 'rejected')}>Reject</Button>
+              <Button
+                size="sm"
+                onClick={() => onUpdate(app.id, 'completed', Math.max(1, parseInt(hoursInput, 10) || offered), 'Completed (student-logged task)')}
+              >
+                Approve &amp; Credit
+              </Button>
+            </>
+          )}
+          {status === 'pending' && !app.is_impromptu && (
             <>
               <Button variant="ghost" onClick={() => onUpdate(app.id, 'rejected')}>Reject</Button>
               <Button onClick={() => onUpdate(app.id, 'approved')}>Approve</Button>
