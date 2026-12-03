@@ -30,7 +30,7 @@ router.get('/', authenticateToken, async (req, res) => {
     const { page, limit } = paginationSchema.parse(req.query);
     const { status, search, available } = req.query;
 
-    const conditions = [];
+    const conditions = ['COALESCE(is_impromptu, false) = false'];
     const params = [];
     let paramIdx = 1;
 
@@ -102,6 +102,104 @@ router.get('/', authenticateToken, async (req, res) => {
   } catch (error) {
     console.error('Get tasks error:', error);
     res.status(500).json({ error: 'Failed to fetch tasks' });
+  }
+});
+
+// Get supervisors (Faculty & Admin) for student task logging
+router.get('/supervisors', authenticateToken, async (req, res) => {
+  try {
+    const result = await db.query(
+      `SELECT id, first_name, last_name, role
+       FROM users
+       WHERE LOWER(role) IN ('faculty', 'admin')
+       ORDER BY last_name ASC, first_name ASC`
+    );
+    res.json(
+      result.rows.map((u) => ({
+        id: u.id,
+        name: [u.first_name, u.last_name].filter(Boolean).join(' ').trim() || 'Staff',
+        role: (u.role || '').toUpperCase(),
+      }))
+    );
+  } catch (error) {
+    console.error('Get supervisors error:', error);
+    res.status(500).json({ error: 'Failed to fetch supervisors' });
+  }
+});
+
+// Log a completed impromptu task (Student)
+router.post('/impromptu', authenticateToken, async (req, res) => {
+  if ((req.user.role || '').toUpperCase() !== 'STUDENT') {
+    return res.status(403).json({ error: 'Students only' });
+  }
+
+  const { title, description, supervisorId, supervisorName, hoursOffered, location, taskDate } = req.body || {};
+  const cleanTitle = (title || '').toString().trim();
+  const cleanDesc = (description || '').toString().trim();
+  const hours = Number(hoursOffered);
+  if (!cleanTitle || !cleanDesc || !Number.isInteger(hours) || hours < 1) {
+    return res.status(400).json({ error: 'Title, description, and valid hours (>= 1) are required' });
+  }
+
+  let resolvedCreatorId = null;
+  let resolvedSupervisorName = (supervisorName || '').toString().trim() || null;
+
+  if (supervisorId) {
+    const supRes = await db.query(
+      `SELECT id, first_name, last_name FROM users WHERE id = $1 AND LOWER(role) IN ('faculty', 'admin')`,
+      [Number(supervisorId)]
+    );
+    if (!supRes.rows[0]) {
+      return res.status(400).json({ error: 'Selected supervisor not found' });
+    }
+    resolvedCreatorId = supRes.rows[0].id;
+    resolvedSupervisorName = [supRes.rows[0].first_name, supRes.rows[0].last_name].filter(Boolean).join(' ').trim();
+  } else if (!resolvedSupervisorName) {
+    return res.status(400).json({ error: 'Please select or enter the supervising teacher' });
+  }
+
+  const client = await db.getClient();
+  try {
+    await client.query('BEGIN');
+    const taskRes = await client.query(
+      `INSERT INTO tasks (title, description, location, hours_offered, max_participants, current_participants, task_date, status, is_impromptu, submitted_by, created_by)
+       VALUES ($1, $2, $3, $4, 1, 1, $5, 'in_progress', true, $6, $7)
+       RETURNING *`,
+      [
+        cleanTitle,
+        cleanDesc,
+        (location || '').toString().trim() || null,
+        hours,
+        taskDate || null,
+        req.user.id,
+        resolvedCreatorId,
+      ]
+    );
+    const task = taskRes.rows[0];
+
+    const appRes = await client.query(
+      `INSERT INTO task_applications (task_id, user_id, status, hours_rendered, supervisor_name)
+       VALUES ($1, $2, 'pending', $3, $4)
+       RETURNING *`,
+      [task.id, req.user.id, hours, resolvedSupervisorName]
+    );
+    await client.query('COMMIT');
+
+    res.status(201).json({
+      id: appRes.rows[0].id,
+      task_id: task.id,
+      title: task.title,
+      status: 'pending',
+      hours_rendered: hours,
+      is_impromptu: true,
+      supervisor_name: resolvedSupervisorName,
+    });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error('Create impromptu task error:', error);
+    res.status(500).json({ error: 'Failed to log completed task' });
+  } finally {
+    client.release();
   }
 });
 
@@ -348,8 +446,8 @@ router.get('/my-applications', authenticateToken, async (req, res) => {
 
     const result = await db.query(
       `SELECT 
-         ta.id, ta.task_id, ta.status, ta.hours_rendered, ta.updated_at,
-         t.title, t.description, t.hours_offered, t.location, t.task_date
+         ta.id, ta.task_id, ta.status, ta.hours_rendered, ta.supervisor_name, ta.updated_at,
+         t.title, t.description, t.hours_offered, t.location, t.task_date, COALESCE(t.is_impromptu, false) AS is_impromptu
        FROM task_applications ta
        LEFT JOIN tasks t ON ta.task_id = t.id
        WHERE ta.user_id = $1
@@ -362,6 +460,8 @@ router.get('/my-applications', authenticateToken, async (req, res) => {
       task_id: a.task_id,
       status: (a.status || '').toLowerCase(),
       hours_rendered: a.hours_rendered || 0,
+      supervisor_name: a.supervisor_name || '',
+      is_impromptu: Boolean(a.is_impromptu),
       updated_at: a.updated_at || null,
       title: a.title || '',
       description: a.description || '',
@@ -380,15 +480,16 @@ router.get('/my-applications', authenticateToken, async (req, res) => {
 // Get applications (Admin/Faculty)
 router.get('/applications', authenticateToken, requireAdminOrFaculty, async (req, res) => {
   try {
+    const isAdmin = (req.user.role || '').toUpperCase() === 'ADMIN';
     const result = await db.query(
       `SELECT 
-         ta.id, ta.status, ta.hours_rendered,
-         t.id AS task_id, t.title, t.hours_offered,
+         ta.id, ta.status, ta.hours_rendered, ta.supervisor_name,
+         t.id AS task_id, t.title, t.description, t.hours_offered, t.location, t.task_date, COALESCE(t.is_impromptu, false) AS is_impromptu,
          u.id AS user_id, u.first_name, u.last_name, u.student_id
        FROM task_applications ta
        JOIN tasks t ON ta.task_id = t.id
        JOIN users u ON ta.user_id = u.id
-       WHERE t.created_by = $1
+       WHERE ${isAdmin ? '(t.created_by = $1 OR COALESCE(t.is_impromptu, false) = true)' : 't.created_by = $1'}
        ORDER BY ta.applied_at DESC`,
       [req.user.id]
     );
@@ -397,8 +498,13 @@ router.get('/applications', authenticateToken, requireAdminOrFaculty, async (req
       id: a.id,
       status: (a.status || '').toLowerCase(),
       hours_rendered: a.hours_rendered || 0,
+      supervisor_name: a.supervisor_name || '',
+      is_impromptu: Boolean(a.is_impromptu),
       title: a.title || '',
+      description: a.description || '',
       hours_offered: a.hours_offered || 0,
+      location: a.location || '',
+      task_date: a.task_date || null,
       first_name: a.first_name || '',
       last_name: a.last_name || '',
       student_id: a.student_id || ''
@@ -503,8 +609,9 @@ router.put('/applications/:applicationId', authenticateToken, requireAdminOrFacu
 
     const subRes = await client.query(
       `SELECT 
-         ta.id, ta.status, ta.user_id, ta.task_id,
-         t.created_by, t.hours_offered, t.max_participants, t.current_participants, t.status AS task_status
+         ta.id, ta.status, ta.user_id, ta.task_id, ta.hours_rendered,
+         t.created_by, t.hours_offered, t.max_participants, t.current_participants, t.status AS task_status,
+         COALESCE(t.is_impromptu, false) AS is_impromptu
        FROM task_applications ta
        JOIN tasks t ON ta.task_id = t.id
        WHERE ta.id = $1`,
@@ -513,7 +620,8 @@ router.put('/applications/:applicationId', authenticateToken, requireAdminOrFacu
     const submission = subRes.rows[0];
 
     if (!submission) return res.status(404).json({ error: 'Application not found' });
-    if (submission.created_by !== req.user.id) {
+    const isAdmin = (req.user.role || '').toUpperCase() === 'ADMIN';
+    if (submission.created_by !== req.user.id && !(isAdmin && submission.is_impromptu)) {
       return res.status(403).json({ error: 'Access denied' });
     }
 
@@ -542,8 +650,20 @@ router.put('/applications/:applicationId', authenticateToken, requireAdminOrFacu
     }
 
     if (newStatus === 'completed') {
-      const hours = typeof hoursRendered === 'number' ? hoursRendered : (submission.hours_offered || 0);
+      const hours = typeof hoursRendered === 'number' && hoursRendered >= 1
+        ? Math.floor(hoursRendered)
+        : (submission.hours_rendered || submission.hours_offered || 0);
       hoursRecorded = hours;
+      await client.query(
+        `UPDATE task_applications SET hours_rendered = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
+        [hours, appId]
+      );
+      if (submission.is_impromptu) {
+        await client.query(
+          `UPDATE tasks SET status = 'completed', hours_offered = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
+          [hours, submission.task_id]
+        );
+      }
       await client.query(
         `INSERT INTO service_hours (user_id, hours, type, source_id, source_type, description, recorded_by)
          VALUES ($1, $2, 'task', $3, 'task', $4, $5)`,
