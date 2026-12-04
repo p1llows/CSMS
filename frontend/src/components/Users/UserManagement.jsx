@@ -128,7 +128,7 @@ const UserManagement = () => {
     e.preventDefault();
     try {
       if (!bulkFile) {
-        setBulkError('Please choose an Excel file (.xlsx or .xls).');
+        setBulkError('Please choose an Excel or CSV file (.xlsx, .xls, or .csv).');
         return;
       }
       setBulkUploading(true);
@@ -165,7 +165,7 @@ const UserManagement = () => {
     e.preventDefault();
     try {
       if (!bulkSyncFile) {
-        setBulkSyncError('Please choose an Excel file (.xlsx or .xls).');
+        setBulkSyncError('Please choose an Excel or CSV file (.xlsx, .xls, or .csv).');
         return;
       }
       setBulkSyncUploading(true);
@@ -669,15 +669,15 @@ const UserManagement = () => {
           <DialogHeader>
             <DialogTitle>Bulk Update (Sync) Student Users</DialogTitle>
             <DialogDescription>
-              This will <b>create or update</b> all students found in the uploaded Excel file and <b>delete</b> any existing student accounts that are <b>not</b> in the file. Proceed with caution.
-              Expected columns: <b>Student Name</b>, <b>Section</b>, <b>Year Level</b>, <b>Email</b>, <b>Student ID Number</b>.
+              This will <b>create or update</b> all students found in the uploaded Excel or CSV file and <b>delete</b> any existing student accounts that are <b>not</b> in the file. Proceed with caution.
+              Expected columns: <b>Student Name</b> (or <b>First Name</b>, <b>Middle Name</b>, <b>Last Name</b>), <b>Section</b>, <b>Year Level</b>, <b>Email</b>, <b>Student ID</b> / <b>Student ID Number</b>.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={submitBulkSync} className="space-y-4">
             {bulkSyncError && <div className="text-red-600 text-sm">{bulkSyncError}</div>}
             <div>
-              <Label>Excel File</Label>
-              <Input type="file" accept=".xlsx,.xls" onChange={onBulkSyncFileChange} />
+              <Label>Excel or CSV File</Label>
+              <Input type="file" accept=".xlsx,.xls,.csv" onChange={onBulkSyncFileChange} />
               <p className="text-xs text-muted-foreground mt-1">Tip: Export your current list first for a template, then adjust.</p>
             </div>
             {bulkSyncResult && (
@@ -733,15 +733,15 @@ const UserManagement = () => {
           <DialogHeader>
             <DialogTitle>Bulk Upload Students</DialogTitle>
             <DialogDescription>
-              Upload an Excel file (.xlsx or .xls) with the following columns: <b>Student Name</b>, <b>Section</b>, <b>Year Level</b>, <b>Email</b>, <b>Student ID Number</b>.
+              Upload an Excel or CSV file (.xlsx, .xls, or .csv) with the following columns: <b>Student Name</b> (or <b>First Name</b>, <b>Middle Name</b>, <b>Last Name</b>), <b>Section</b>, <b>Year Level</b>, <b>Email</b>, <b>Student ID</b> / <b>Student ID Number</b>.
               The Student ID will also be set as the default password.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={submitBulk} className="space-y-4">
             {bulkError && <div className="text-red-600 text-sm">{bulkError}</div>}
             <div>
-              <Label>Excel File</Label>
-              <Input type="file" accept=".xlsx,.xls" onChange={onBulkFileChange} />
+              <Label>Excel or CSV File</Label>
+              <Input type="file" accept=".xlsx,.xls,.csv" onChange={onBulkFileChange} />
             </div>
             {bulkResult && (
               <div className="rounded-md border p-3 text-sm">

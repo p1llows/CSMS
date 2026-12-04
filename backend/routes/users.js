@@ -11,20 +11,85 @@ const { logActivity } = require('../utils/activityLogger');
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
-// Bulk sync students via Excel (Admin only)
+const normalizeUploadKey = (k) => (k || '').toString().trim().toLowerCase();
+
+const SUMMARY_ROW_PREFIX_RE = /^(bscs student directory|total records:|year level|1st year|2nd year|3rd year|4th year|unassigned year|grand total)/i;
+
+/**
+ * Parse an uploaded Excel (.xlsx/.xls) or UTF-8 CSV buffer into worksheet rows.
+ */
+function readUploadedRows(file) {
+  const isCsv =
+    (file.originalname || '').toLowerCase().endsWith('.csv') ||
+    (file.mimetype || '').toLowerCase().includes('csv');
+  const workbook = isCsv
+    ? XLSX.read(file.buffer.toString('utf8').replace(/^\uFEFF/, ''), { type: 'string' })
+    : XLSX.read(file.buffer, { type: 'buffer' });
+  const sheetName = workbook.SheetNames[0];
+  if (!sheetName) return null;
+  const worksheet = workbook.Sheets[sheetName];
+  return XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+}
+
+/**
+ * Normalize a student row from either `Student Name`/`Name` or
+ * `First Name`/`Middle Name`/`Last Name` columns.
+ */
+function parseStudentUploadRow(raw) {
+  const map = {};
+  for (const key of Object.keys(raw || {})) {
+    map[normalizeUploadKey(key)] = raw[key];
+  }
+
+  const fullName = (map['student name'] || map['name'] || '').toString().trim();
+  const firstNameRaw = (map['first name'] || map['firstname'] || map['first_name'] || '').toString().trim();
+  const middleNameRaw = (map['middle name'] || map['middlename'] || map['middle_name'] || '').toString().trim();
+  const lastNameRaw = (map['last name'] || map['lastname'] || map['last_name'] || '').toString().trim();
+  const section = (map['section'] || '').toString().trim() || null;
+  const yearLevelVal = (map['year level'] || map['year'] || '').toString().trim();
+  const email = (map['email'] || '').toString().trim();
+  const studentId = (map['student id number'] || map['student id'] || map['school id'] || '').toString().trim();
+
+  if (!fullName && !firstNameRaw && !lastNameRaw && !email && !studentId && !yearLevelVal && !section) {
+    return { skip: true };
+  }
+  if (!email && SUMMARY_ROW_PREFIX_RE.test(studentId)) {
+    return { skip: true };
+  }
+
+  let first_name = '';
+  let last_name = '';
+  if (firstNameRaw || lastNameRaw) {
+    first_name = [firstNameRaw, middleNameRaw].filter(Boolean).join(' ');
+    last_name = lastNameRaw;
+  } else if (fullName) {
+    const parts = fullName.split(/\s+/).filter(Boolean);
+    first_name = parts[0] || '';
+    last_name = parts.slice(1).join(' ') || '';
+  }
+
+  if ((!first_name && !last_name) || !email || !studentId) {
+    return { error: 'Missing required fields (Name, Email, Student ID)' };
+  }
+
+  let year_level = null;
+  if (yearLevelVal !== '') {
+    const n = Number(yearLevelVal);
+    if (!Number.isNaN(n)) year_level = n;
+  }
+
+  return { studentId, email, first_name, last_name, year_level, section };
+}
+
+// Bulk sync students via Excel/CSV (Admin only)
 router.post('/bulk-sync', authenticateToken, requireAdmin, upload.single('file'), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: 'No file uploaded' });
     }
 
-    const workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
-    const sheetName = workbook.SheetNames[0];
-    if (!sheetName) return res.status(400).json({ error: 'Uploaded workbook is empty' });
-    const worksheet = workbook.Sheets[sheetName];
-    const rows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
-
-    const normalizeKey = (k) => (k || '').toString().trim().toLowerCase();
+    const rows = readUploadedRows(req.file);
+    if (!rows) return res.status(400).json({ error: 'Uploaded workbook is empty' });
 
     const results = {
       created: 0,
@@ -39,34 +104,17 @@ router.post('/bulk-sync', authenticateToken, requireAdmin, upload.single('file')
     const fileEmails = new Set();
 
     for (let index = 0; index < rows.length; index++) {
-      const raw = rows[index] || {};
-      const map = {};
-      for (const key of Object.keys(raw)) map[normalizeKey(key)] = raw[key];
-
-      const fullName = (map['student name'] || map['name'] || '').toString().trim();
-      const section = (map['section'] || '').toString().trim() || null;
-      const yearLevelVal = (map['year level'] || map['year'] || '').toString().trim();
-      const email = (map['email'] || '').toString().trim();
-      const studentId = (map['student id number'] || map['student id'] || map['school id'] || '').toString().trim();
-
-      if (!fullName || !email || !studentId) {
+      const parsed = parseStudentUploadRow(rows[index]);
+      if (parsed.skip) continue;
+      if (parsed.error) {
         results.errors++;
-        results.details.push({ row: index + 2, status: 'error', reason: 'Missing required fields (Name, Email, Student ID)' });
+        results.details.push({ row: index + 2, status: 'error', reason: parsed.error });
         continue;
       }
 
+      const { studentId, email, first_name, last_name, year_level, section } = parsed;
       fileStudentIds.add(studentId);
       fileEmails.add(email);
-
-      const parts = fullName.split(/\s+/).filter(Boolean);
-      const first_name = parts[0] || '';
-      const last_name = parts.slice(1).join(' ') || '';
-
-      let year_level = null;
-      if (yearLevelVal !== '') {
-        const n = Number(yearLevelVal);
-        if (!Number.isNaN(n)) year_level = n;
-      }
 
       try {
         const existingRes = await db.query(
@@ -484,18 +532,15 @@ router.delete('/:id', authenticateToken, requireAdmin, async (req, res) => {
   }
 });
 
-// Bulk upload students via Excel (Admin only)
+// Bulk upload students via Excel/CSV (Admin only)
 router.post('/bulk-upload', authenticateToken, requireAdmin, upload.single('file'), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: 'No file uploaded' });
     }
 
-    const workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
-    const sheetName = workbook.SheetNames[0];
-    if (!sheetName) return res.status(400).json({ error: 'Uploaded workbook is empty' });
-    const worksheet = workbook.Sheets[sheetName];
-    const rows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+    const rows = readUploadedRows(req.file);
+    if (!rows) return res.status(400).json({ error: 'Uploaded workbook is empty' });
 
     const results = {
       created: 0,
@@ -504,34 +549,16 @@ router.post('/bulk-upload', authenticateToken, requireAdmin, upload.single('file
       details: []
     };
 
-    const normalizeKey = (k) => (k || '').toString().trim().toLowerCase();
-
     for (let index = 0; index < rows.length; index++) {
-      const raw = rows[index] || {};
-      const map = {};
-      for (const key of Object.keys(raw)) map[normalizeKey(key)] = raw[key];
-
-      const fullName = (map['student name'] || map['name'] || '').toString().trim();
-      const section = (map['section'] || '').toString().trim() || null;
-      const yearLevelVal = (map['year level'] || map['year'] || '').toString().trim();
-      const email = (map['email'] || '').toString().trim();
-      const studentId = (map['student id number'] || map['student id'] || map['school id'] || '').toString().trim();
-
-      if (!fullName || !email || !studentId) {
+      const parsed = parseStudentUploadRow(rows[index]);
+      if (parsed.skip) continue;
+      if (parsed.error) {
         results.errors++;
-        results.details.push({ row: index + 2, status: 'error', reason: 'Missing required fields (Name, Email, Student ID)' });
+        results.details.push({ row: index + 2, status: 'error', reason: parsed.error });
         continue;
       }
 
-      const parts = fullName.split(/\s+/).filter(Boolean);
-      const first_name = parts[0] || '';
-      const last_name = parts.slice(1).join(' ') || '';
-
-      let year_level = null;
-      if (yearLevelVal !== '') {
-        const n = Number(yearLevelVal);
-        if (!Number.isNaN(n)) year_level = n;
-      }
+      const { studentId, email, first_name, last_name, year_level, section } = parsed;
 
       try {
         const existingRes = await db.query(
