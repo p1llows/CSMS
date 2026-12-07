@@ -203,7 +203,8 @@ router.get('/sections', authenticateToken, requireAdminOrFaculty, async (req, re
 router.get('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
   try {
     const { page, limit } = paginationSchema.parse(req.query);
-    const { role, search } = req.query;
+    const { role, search, all } = req.query;
+    const fetchAll = String(all || '').toLowerCase() === 'true';
 
     const conditions = [];
     const params = [];
@@ -226,14 +227,16 @@ router.get('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
     const countRes = await db.query(`SELECT COUNT(*)::int AS total FROM users ${whereClause}`, params);
     const total = countRes.rows[0]?.total || 0;
 
-    const selectSql = `
+    let selectSql = `
       SELECT id, student_id, first_name, last_name, email, role, year_level, section, created_at
       FROM users
       ${whereClause}
       ORDER BY last_name ASC, first_name ASC
-      LIMIT $${paramIdx++} OFFSET $${paramIdx++}
     `;
-    params.push(limit, offset);
+    if (!fetchAll) {
+      selectSql += ` LIMIT $${paramIdx++} OFFSET $${paramIdx++}`;
+      params.push(limit, offset);
+    }
 
     const result = await db.query(selectSql, params);
     const facultyIds = result.rows
@@ -264,10 +267,10 @@ router.get('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
     res.json({
       users: mapped,
       pagination: {
-        page,
-        limit,
+        page: fetchAll ? 1 : page,
+        limit: fetchAll ? total : limit,
         total,
-        pages: Math.ceil(total / limit)
+        pages: fetchAll ? 1 : Math.ceil(total / limit)
       }
     });
   } catch (error) {

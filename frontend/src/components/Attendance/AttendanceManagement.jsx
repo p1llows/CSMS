@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { Search, Download, CheckCircle, XCircle, Eye, CheckSquare, ChevronDown, ChevronRight, Clock, Check, X, Users } from 'lucide-react';
+import { Search, Download, CheckCircle, XCircle, Eye, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Check, X, Users } from 'lucide-react';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -187,7 +187,7 @@ const AttendanceManagement = () => {
   const fetchStudents = async () => {
     try {
       setStudentsError(null);
-      const response = await axios.get('/api/users', { params: { role: 'STUDENT', page: 1, limit: 1000 } });
+      const response = await axios.get('/api/users', { params: { role: 'STUDENT', all: 'true' } });
       const data = response.data;
       // Backend returns { users: [...], pagination: {...} }
       // Fallback to array if API shape differs
@@ -385,6 +385,28 @@ const AttendanceManagement = () => {
   const toggleSection = (key) => {
     setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
+
+  const [sectionPage, setSectionPage] = useState(1);
+  useEffect(() => {
+    setSectionPage(1);
+  }, [yearFilter, searchTerm, showAllStudents]);
+
+  const paginatedSectionItems = useMemo(() => {
+    if (yearFilter === 'all') {
+      return filteredGroupedYearSections.flatMap(({ year, sections }) =>
+        sections.map(({ section, students }) => ({ year, section, students }))
+      );
+    }
+    return sectionsForAdmin.map(({ section, students }) => ({
+      year: yearFilter,
+      section,
+      students,
+    }));
+  }, [yearFilter, filteredGroupedYearSections, sectionsForAdmin]);
+
+  const totalSectionPages = Math.max(1, paginatedSectionItems.length);
+  const safeSectionPage = Math.min(sectionPage, totalSectionPages);
+  const currentSectionItem = paginatedSectionItems[safeSectionPage - 1] || null;
 
   const listSections = useMemo(() => {
     const role = (user?.role || '').toString().toUpperCase();
@@ -902,6 +924,25 @@ const AttendanceManagement = () => {
                     {students.map((student) => renderStudentRow(student, false))}
                   </React.Fragment>
                 ))
+              ) : modePrefix !== 'print' ? (
+                currentSectionItem && (
+                  <React.Fragment key={`${modePrefix}-year-${currentSectionItem.year}-sec-${currentSectionItem.section}`}>
+                    <tr className="bg-muted">
+                      <td className="sticky left-0 bg-muted pl-4 pr-3 py-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-foreground z-30 border-r border-border/60">
+                        Year Level {currentSectionItem.year} <span className="text-muted-foreground font-normal">({currentSectionItem.students.length})</span>
+                      </td>
+                      <td colSpan={totalEventCols} className="bg-muted px-3 py-2" />
+                      <td className="sticky right-0 bg-muted w-[184px] min-w-[184px] z-30 border-l border-border/60" />
+                    </tr>
+                    {renderSectionGroup(
+                      currentSectionItem.year,
+                      currentSectionItem.section,
+                      currentSectionItem.students,
+                      modePrefix,
+                      isMatrix
+                    )}
+                  </React.Fragment>
+                )
               ) : yearFilter === 'all' ? (
                 filteredGroupedYearSections.map(({ year, sections, total }) => (
                   <React.Fragment key={`${modePrefix}-year-${year}`}>
@@ -925,6 +966,58 @@ const AttendanceManagement = () => {
             </tbody>
           </table>
         </div>
+        {!isStudentRole && modePrefix !== 'print' && paginatedSectionItems.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-border/60 bg-card">
+            <div className="text-xs text-muted-foreground">
+              Showing{' '}
+              <span className="font-medium text-foreground">
+                Year {currentSectionItem.year} · Section {currentSectionItem.section}
+              </span>{' '}
+              ({currentSectionItem.students.length} students) — Section{' '}
+              <span className="font-medium text-foreground tabular-nums">{safeSectionPage}</span> of{' '}
+              <span className="font-medium text-foreground tabular-nums">{totalSectionPages}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Select
+                value={String(safeSectionPage)}
+                onValueChange={(val) => setSectionPage(Number(val))}
+              >
+                <SelectTrigger className="h-8 w-[180px] text-xs rounded-lg bg-background">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {paginatedSectionItems.map((item, idx) => (
+                    <SelectItem key={`${item.year}-${item.section}`} value={String(idx + 1)}>
+                      Year {item.year} · Sec {item.section} ({item.students.length})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 rounded-lg px-2.5 text-xs"
+                disabled={safeSectionPage <= 1}
+                onClick={() => setSectionPage((p) => Math.max(1, p - 1))}
+              >
+                <ChevronLeft className="w-3.5 h-3.5 mr-1" />
+                Prev
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 rounded-lg px-2.5 text-xs"
+                disabled={safeSectionPage >= totalSectionPages}
+                onClick={() => setSectionPage((p) => Math.min(totalSectionPages, p + 1))}
+              >
+                Next
+                <ChevronRight className="w-3.5 h-3.5 ml-1" />
+              </Button>
+            </div>
+          </div>
+        )}
         {eventsToShow.length === 0 && (
           <div className="px-4 py-2.5 border-t border-border/60 bg-muted/20 text-xs text-muted-foreground">
             No events recorded for the selected filter yet. Events will appear as columns here once scheduled.
