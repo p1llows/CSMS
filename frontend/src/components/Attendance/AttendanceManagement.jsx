@@ -59,7 +59,7 @@ const AttendanceManagement = () => {
 
   const fetchAttendance = async () => {
     try {
-      const params = { page: 1, limit: 1000 };
+      const params = { all: 'true' };
       const response = await axios.get('/api/attendance', { params });
       setAttendance(response.data);
     } catch (error) {

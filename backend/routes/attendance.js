@@ -89,16 +89,18 @@ router.get('/', authenticateToken, async (req, res) => {
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-    const offset = (page - 1) * limit;
-
-    const sql = `
+    let sql = `
       SELECT user_id, event_id, status, am_in, am_out, pm_in, pm_out
       FROM attendance 
       ${whereClause} 
-      ORDER BY recorded_at DESC 
-      LIMIT $${paramIdx++} OFFSET $${paramIdx++}
+      ORDER BY recorded_at DESC
     `;
-    params.push(limit, offset);
+
+    if (all !== 'true') {
+      const offset = (page - 1) * limit;
+      sql += ` LIMIT $${paramIdx++} OFFSET $${paramIdx++}`;
+      params.push(limit, offset);
+    }
 
     const result = await db.query(sql, params);
     const simplified = result.rows.map(r => ({

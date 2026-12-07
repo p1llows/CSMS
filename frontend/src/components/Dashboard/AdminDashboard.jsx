@@ -34,8 +34,8 @@ const chartConfig = {
   absent: {
     label: 'Absent',
     theme: {
-      light: '#999999',
-      dark: '#E91E63',
+      light: '#94A3B8',
+      dark: '#64748B',
     },
   },
 };
@@ -237,34 +237,35 @@ const AdminDashboard = ({ onNavigate }) => {
           </div>
 
           {filteredSeries.length > 0 ? (
-            <ChartContainer config={chartConfig} className="aspect-auto h-[240px] w-full">
+            <ChartContainer config={chartConfig} className="aspect-auto h-[250px] w-full">
               <AreaChart
                 data={filteredSeries}
-                margin={{ top: 2, right: 12, left: 12, bottom: 0 }}
+                margin={{ top: 8, right: 12, left: 12, bottom: 0 }}
               >
                 <defs>
                   <linearGradient id="fillPresent" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="var(--color-present)" stopOpacity={0.65} />
-                    <stop offset="95%" stopColor="var(--color-present)" stopOpacity={0.05} />
+                    <stop offset="5%" stopColor="var(--color-present)" stopOpacity={0.8} />
+                    <stop offset="95%" stopColor="var(--color-present)" stopOpacity={0.1} />
                   </linearGradient>
                   <linearGradient id="fillAbsent" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="var(--color-absent)" stopOpacity={0.65} />
-                    <stop offset="95%" stopColor="var(--color-absent)" stopOpacity={0.05} />
+                    <stop offset="5%" stopColor="var(--color-absent)" stopOpacity={0.8} />
+                    <stop offset="95%" stopColor="var(--color-absent)" stopOpacity={0.1} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid vertical={false} syncWithTicks />
+                <CartesianGrid vertical={false} />
                 <XAxis
                   dataKey="dateLabel"
                   tickLine={false}
                   axisLine={false}
                   tickMargin={8}
-                  minTickGap={24}
+                  minTickGap={32}
+                  interval={filteredSeries.length <= 12 ? 0 : 'preserveStartEnd'}
+                  padding={{ left: 12, right: 12 }}
                 />
                 <YAxis
                   hide
-                  domain={[0, 'dataMax']}
+                  domain={[0, 'auto']}
                   allowDecimals={false}
-                  padding={{ top: 16, bottom: 12 }}
                 />
                 <ChartTooltip
                   cursor={false}
@@ -279,19 +280,19 @@ const AdminDashboard = ({ onNavigate }) => {
                   }
                 />
                 <Area
-                  dataKey="absent"
+                  dataKey="present"
                   type="natural"
-                  fill="url(#fillAbsent)"
-                  stroke="var(--color-absent)"
+                  fill="url(#fillPresent)"
+                  stroke="var(--color-present)"
                   strokeWidth={2}
                   dot={filteredSeries.length === 1 ? { r: 4 } : false}
                   activeDot={{ r: 5 }}
                 />
                 <Area
-                  dataKey="present"
+                  dataKey="absent"
                   type="natural"
-                  fill="url(#fillPresent)"
-                  stroke="var(--color-present)"
+                  fill="url(#fillAbsent)"
+                  stroke="var(--color-absent)"
                   strokeWidth={2}
                   dot={filteredSeries.length === 1 ? { r: 4 } : false}
                   activeDot={{ r: 5 }}
