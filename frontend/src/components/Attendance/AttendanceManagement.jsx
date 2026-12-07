@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { Search, Download, FileText, CheckCircle, XCircle, Eye, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Check, X, Users } from 'lucide-react';
+import { Search, Download, FileText, Printer, CheckCircle, XCircle, Eye, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Check, X, Users } from 'lucide-react';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,7 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 import { useAuth } from '../../context/AuthContext.jsx';
+import PrintableAttendanceSheet from './PrintableAttendanceSheet.jsx';
 
 const AttendanceManagement = () => {
   const { user } = useAuth();
@@ -34,8 +35,17 @@ const AttendanceManagement = () => {
     [isFacultyRole, user?.advisedSections]
   );
   const hasAdvisedSections = advisedSections.length > 0;
+  const [printMode, setPrintMode] = useState('roster'); // 'roster' | 'iso'
+
+  useEffect(() => {
+    const handleAfterPrint = () => setPrintMode('roster');
+    window.addEventListener('afterprint', handleAfterPrint);
+    return () => window.removeEventListener('afterprint', handleAfterPrint);
+  }, []);
+
   const onPrint = () => {
-    window.print();
+    setPrintMode('roster');
+    setTimeout(() => window.print(), 60);
   };
 
   // DMMMSU-TM-F009 Word Attendance Sheet export state
@@ -389,6 +399,52 @@ const AttendanceManagement = () => {
     return Array.from(set).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
   }, [visibleStudents, docxYear]);
 
+  const isoPrintStudents = useMemo(() => {
+    const eid = Number(docxEventId);
+    const list = visibleStudents
+      .filter((s) => {
+        if (docxYear !== 'all' && String(s.year_level ?? s.yearLevel ?? '') !== String(docxYear)) {
+          return false;
+        }
+        if (docxSection !== 'all') {
+          const sec = (s.section || s.yearSection || '').toString().trim().toLowerCase();
+          if (sec !== docxSection.toString().trim().toLowerCase()) return false;
+        }
+        if (docxStatus !== 'all' && eid > 0) {
+          const rec = attendanceMap.get(`${s.id}-${eid}`);
+          const st = (rec?.status || 'absent').toString().toLowerCase();
+          if (docxStatus === 'present' && st !== 'present') return false;
+          if (docxStatus === 'absent' && st !== 'absent') return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const ya = Number(a.year_level ?? a.yearLevel ?? 99);
+        const yb = Number(b.year_level ?? b.yearLevel ?? 99);
+        if (ya !== yb) return ya - yb;
+        const sa = (a.section || a.yearSection || '').toString().toLowerCase();
+        const sb = (b.section || b.yearSection || '').toString().toLowerCase();
+        if (sa !== sb) return sa.localeCompare(sb);
+        return getDisplayName(a).toLowerCase().localeCompare(getDisplayName(b).toLowerCase());
+      });
+
+    return list.map((s) => ({
+      name: getDisplayName(s),
+      email: s.email || '',
+    }));
+  }, [visibleStudents, docxYear, docxSection, docxStatus, docxEventId, attendanceMap]);
+
+  const handleBrowserPrintIso = () => {
+    if (!docxEventId) {
+      setDocxError('Please select an event.');
+      return;
+    }
+    setDocxError(null);
+    setPrintMode('iso');
+    setShowDocxModal(false);
+    setTimeout(() => window.print(), 100);
+  };
+
   const groupedSections = useMemo(() => {
     const groups = new Map();
     for (const s of visibleStudents) {
@@ -711,6 +767,9 @@ const AttendanceManagement = () => {
     (sum, ev) => sum + (isMultiSessionEvent(ev) && expandedEventIds[ev.id] ? 4 : 1),
     0
   );
+  const rosterPrintZoom = totalEventCols > 12
+    ? Math.max(0.45, Number((12 / totalEventCols).toFixed(2)))
+    : 1;
 
   const renderStudentRow = (student, isMatrix) => {
     const penalty = computeTotalPenalty(student.id);
@@ -1082,7 +1141,7 @@ const AttendanceManagement = () => {
           </table>
         </div>
         {!isStudentRole && modePrefix !== 'print' && paginatedSectionItems.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-border/60 bg-card">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-border/60 bg-card print:hidden">
             <div className="text-xs text-muted-foreground">
               Showing{' '}
               <span className="font-medium text-foreground">
@@ -1225,7 +1284,25 @@ const AttendanceManagement = () => {
         </div>
       </div>
 
-      <style>{`@media print { body * { visibility: hidden; } #attendance-print, #attendance-print * { visibility: visible; } #attendance-print { position: absolute; left: 0; top: 0; width: 100%; } }`}</style>
+      <style>{`@media print {
+        @page { size: landscape; margin: 6mm; }
+        body * { visibility: hidden; }
+        ${printMode === 'iso'
+          ? `#iso-sheet-print, #iso-sheet-print * { visibility: visible; }
+             #iso-sheet-print { position: absolute; left: 0; top: 0; width: 100%; display: block !important; }`
+          : `#attendance-print, #attendance-print * { visibility: visible; }
+             #attendance-print { position: absolute; left: 0; top: 0; width: ${rosterPrintZoom < 1 ? `${(100 / rosterPrintZoom).toFixed(2)}%` : '100%'}; zoom: ${rosterPrintZoom}; }
+             #attendance-print > *, #attendance-print .overflow-x-auto { overflow: visible !important; border: none !important; box-shadow: none !important; }
+             #attendance-print th.sticky, #attendance-print td.sticky { position: static !important; box-shadow: none !important; }
+             #attendance-print table { width: 100% !important; min-width: 0 !important; table-layout: fixed !important; font-size: 8px !important; }
+             #attendance-print th, #attendance-print td { padding: 3px 3px !important; min-width: 0 !important; width: auto !important; white-space: normal !important; word-break: normal !important; overflow-wrap: break-word !important; }
+             #attendance-print th:first-child, #attendance-print td:first-child { width: 155px !important; }
+             #attendance-print th:last-child, #attendance-print td:last-child { width: 112px !important; white-space: nowrap !important; }
+             #attendance-print th:last-child *, #attendance-print td:last-child * { white-space: nowrap !important; font-size: 8px !important; }
+             #attendance-print td span, #attendance-print td button, #attendance-print td div { font-size: 7.5px !important; line-height: 1.2 !important; }
+             #attendance-print th .truncate { white-space: normal !important; overflow: visible !important; max-width: none !important; }`
+        }
+      }`}</style>
 
       <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
         <div className="w-full sm:flex-1">
@@ -1686,9 +1763,18 @@ const AttendanceManagement = () => {
               </div>
             </div>
 
-            <DialogFooter>
+            <DialogFooter className="flex-wrap gap-2">
               <Button type="button" variant="secondary" onClick={() => setShowDocxModal(false)}>
                 Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleBrowserPrintIso}
+                className="gap-2"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Print in Browser
               </Button>
               <Button type="submit" disabled={docxDownloading} className="gap-2">
                 <Download className="w-3.5 h-3.5" />
@@ -1698,6 +1784,16 @@ const AttendanceManagement = () => {
           </form>
         </DialogContent>
       </Dialog>
+
+      <PrintableAttendanceSheet
+        title={docxTitle}
+        venue={docxVenue}
+        date={docxDate}
+        students={isoPrintStudents}
+        occupation={docxOccupation}
+        agency={docxAgency}
+        extraBlankRows={docxExtraBlankRows}
+      />
     </div>
   );
 };
