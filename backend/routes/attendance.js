@@ -8,6 +8,7 @@ const { attendanceImportSchema, paginationSchema } = require('../utils/validatio
 const { calculateStudentStats } = require('../utils/studentStats');
 const { logActivity } = require('../utils/activityLogger');
 const { DEFAULT_POLICIES, getSetting } = require('../utils/appSettings');
+const { buildAttendanceSheetDocx } = require('../utils/docxAttendanceSheet');
 
 const router = express.Router();
 const upload = multer({ dest: 'uploads/csv/' });
@@ -388,6 +389,111 @@ router.get('/analytics/:eventId', authenticateToken, requireAdminOrFaculty, asyn
   } catch (error) {
     console.error('Get attendance analytics error:', error);
     res.status(500).json({ error: 'Failed to fetch attendance analytics' });
+  }
+});
+
+// Export DMMMSU-TM-F009 Word Attendance Sheet (.docx)
+router.get('/export-docx', authenticateToken, requireAdminOrFaculty, async (req, res) => {
+  try {
+    const {
+      eventId,
+      yearLevel,
+      section,
+      status = 'all',
+      title,
+      venue,
+      date,
+      occupation = '',
+      agency = '',
+      extraBlankRows = '0',
+    } = req.query;
+
+    const eid = Number(eventId);
+    if (!Number.isFinite(eid) || eid <= 0) {
+      return res.status(400).json({ error: 'Valid eventId is required' });
+    }
+
+    const eventRes = await db.query(
+      'SELECT id, name, location, event_date FROM events WHERE id = $1',
+      [eid]
+    );
+    const event = eventRes.rows[0];
+    if (!event) {
+      return res.status(404).json({ error: 'Event not found' });
+    }
+
+    const conditions = ["LOWER(u.role) = 'student'"];
+    const params = [eid];
+    let paramIdx = 2;
+
+    if (yearLevel && yearLevel !== 'all') {
+      const yr = Number(yearLevel);
+      if (Number.isFinite(yr)) {
+        conditions.push(`u.year_level = $${paramIdx++}`);
+        params.push(yr);
+      }
+    }
+
+    if (section && section !== 'all') {
+      conditions.push(`LOWER(COALESCE(u.section, '')) = $${paramIdx++}`);
+      params.push(section.toString().trim().toLowerCase());
+    }
+
+    const normalizedStatus = (status || 'all').toString().toLowerCase();
+    if (normalizedStatus === 'present') {
+      conditions.push(`LOWER(COALESCE(a.status, 'absent')) = 'present'`);
+    } else if (normalizedStatus === 'absent') {
+      conditions.push(`LOWER(COALESCE(a.status, 'absent')) = 'absent'`);
+    }
+
+    const studentsRes = await db.query(
+      `SELECT u.first_name, u.last_name, u.email
+       FROM users u
+       LEFT JOIN attendance a ON a.user_id = u.id AND a.event_id = $1
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY u.year_level ASC NULLS LAST, u.section ASC NULLS LAST, u.last_name ASC, u.first_name ASC`,
+      params
+    );
+
+    const students = studentsRes.rows.map((u) => ({
+      name: [u.last_name, u.first_name].filter(Boolean).join(', '),
+      email: u.email || '',
+    }));
+
+    const formattedDate =
+      typeof date === 'string' && date.trim()
+        ? date.trim()
+        : event.event_date
+        ? new Date(event.event_date).toLocaleDateString('en-US', {
+            year: 'numeric',
+            month: 'long',
+            day: 'numeric',
+          })
+        : '';
+
+    const buffer = buildAttendanceSheetDocx({
+      title: typeof title === 'string' && title.trim() ? title.trim() : event.name || '',
+      venue: typeof venue === 'string' && venue.trim() ? venue.trim() : event.location || '',
+      date: formattedDate,
+      students,
+      occupation: typeof occupation === 'string' ? occupation.trim() : '',
+      agency: typeof agency === 'string' ? agency.trim() : '',
+      extraBlankRows: Number(extraBlankRows) || 0,
+    });
+
+    const safeName = (event.name || 'event').replace(/[^a-zA-Z0-9_-]+/g, '-');
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    );
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="attendance-sheet-${safeName}.docx"`
+    );
+    return res.send(buffer);
+  } catch (error) {
+    console.error('Export docx error:', error);
+    res.status(500).json({ error: 'Failed to generate attendance sheet' });
   }
 });
 
