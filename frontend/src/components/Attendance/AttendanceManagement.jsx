@@ -1,9 +1,10 @@
 import axios from 'axios';
-import { Search, Download, CheckCircle, XCircle, Eye, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Check, X, Users } from 'lucide-react';
+import { Search, Download, FileText, CheckCircle, XCircle, Eye, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Check, X, Users } from 'lucide-react';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
@@ -35,6 +36,108 @@ const AttendanceManagement = () => {
   const hasAdvisedSections = advisedSections.length > 0;
   const onPrint = () => {
     window.print();
+  };
+
+  // DMMMSU-TM-F009 Word Attendance Sheet export state
+  const [showDocxModal, setShowDocxModal] = useState(false);
+  const [docxEventId, setDocxEventId] = useState('');
+  const [docxTitle, setDocxTitle] = useState('');
+  const [docxVenue, setDocxVenue] = useState('');
+  const [docxDate, setDocxDate] = useState('');
+  const [docxYear, setDocxYear] = useState('all');
+  const [docxSection, setDocxSection] = useState('all');
+  const [docxStatus, setDocxStatus] = useState('all');
+  const [docxOccupation, setDocxOccupation] = useState('');
+  const [docxAgency, setDocxAgency] = useState('');
+  const [docxExtraBlankRows, setDocxExtraBlankRows] = useState('0');
+  const [docxDownloading, setDocxDownloading] = useState(false);
+  const [docxError, setDocxError] = useState(null);
+
+  const applyDocxEventDefaults = (ev) => {
+    if (!ev) return;
+    setDocxTitle(ev.name || '');
+    setDocxVenue(ev.location || '');
+    setDocxDate(
+      ev.event_date
+        ? new Date(ev.event_date).toLocaleDateString('en-US', {
+            year: 'numeric',
+            month: 'long',
+            day: 'numeric',
+          })
+        : ''
+    );
+  };
+
+  const openDocxModal = () => {
+    setDocxError(null);
+    const defaultEv = events[0] || null;
+    if (defaultEv) {
+      setDocxEventId(String(defaultEv.id));
+      applyDocxEventDefaults(defaultEv);
+    } else {
+      setDocxEventId('');
+      setDocxTitle('');
+      setDocxVenue('');
+      setDocxDate('');
+    }
+    setDocxYear(yearFilter || 'all');
+    setDocxSection('all');
+    setDocxStatus('all');
+    setDocxOccupation('');
+    setDocxAgency('');
+    setDocxExtraBlankRows('0');
+    setShowDocxModal(true);
+  };
+
+  const handleDocxEventChange = (val) => {
+    setDocxEventId(val);
+    const ev = events.find((e) => String(e.id) === String(val));
+    applyDocxEventDefaults(ev);
+  };
+
+  const submitDocxExport = async (e) => {
+    e.preventDefault();
+    if (!docxEventId) {
+      setDocxError('Please select an event.');
+      return;
+    }
+    try {
+      setDocxDownloading(true);
+      setDocxError(null);
+      const res = await axios.get('/api/attendance/export-docx', {
+        params: {
+          eventId: docxEventId,
+          yearLevel: docxYear,
+          section: docxSection,
+          status: docxStatus,
+          title: docxTitle,
+          venue: docxVenue,
+          date: docxDate,
+          occupation: docxOccupation,
+          agency: docxAgency,
+          extraBlankRows: docxExtraBlankRows,
+        },
+        responseType: 'blob',
+      });
+      const blob = new Blob([res.data], {
+        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const safeName = (docxTitle || 'attendance-sheet').replace(/[^a-zA-Z0-9_-]+/g, '-');
+      link.href = url;
+      link.download = `attendance-sheet-${safeName}.docx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      setShowDocxModal(false);
+    } catch (err) {
+      console.error('Failed to export attendance sheet:', err);
+      setDocxError(err?.response?.data?.error || 'Failed to generate Word attendance sheet');
+    } finally {
+      setDocxDownloading(false);
+    }
   };
 
   useEffect(() => {
@@ -273,6 +376,18 @@ const AttendanceManagement = () => {
       });
     });
   }, [students, isFacultyRole, hasAdvisedSections, showAllStudents, advisedSections]);
+
+  const availableSectionNames = useMemo(() => {
+    const set = new Set();
+    for (const s of visibleStudents) {
+      if (docxYear !== 'all' && String(s.year_level ?? s.yearLevel ?? '') !== String(docxYear)) {
+        continue;
+      }
+      const sec = (s.section || s.yearSection || '').toString().trim();
+      if (sec) set.add(sec);
+    }
+    return Array.from(set).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+  }, [visibleStudents, docxYear]);
 
   const groupedSections = useMemo(() => {
     const groups = new Map();
@@ -1059,6 +1174,18 @@ const AttendanceManagement = () => {
               {showAllStudents ? 'My Advisees Only' : 'View All Students'}
             </Button>
           )}
+          {!isStudentRole && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={openDocxModal}
+              className="rounded-full px-4 gap-2"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              Attendance Sheet (.docx)
+            </Button>
+          )}
           {isAdminRole && (
             <>
               <Button onClick={onPrint} size="sm" className="rounded-full px-4 gap-2">
@@ -1415,6 +1542,162 @@ const AttendanceManagement = () => {
           renderAttendanceTable(viewMode === 'matrix')
         )}
       </div>
+
+      {/* DMMMSU-TM-F009 Word Attendance Sheet Export Dialog */}
+      <Dialog open={showDocxModal} onOpenChange={setShowDocxModal}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Export Event Attendance Sheet (.docx)</DialogTitle>
+            <DialogDescription>
+              Generates the official DMMMSU-TM-F009 Word attendance sheet pre-populated with student names and emails as contact details.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submitDocxExport} className="space-y-4">
+            {docxError && <div className="text-sm text-destructive">{docxError}</div>}
+
+            <div>
+              <Label>Event</Label>
+              <Select value={docxEventId} onValueChange={handleDocxEventChange}>
+                <SelectTrigger className="mt-1">
+                  <SelectValue placeholder="Select an event" />
+                </SelectTrigger>
+                <SelectContent>
+                  {events.map((ev) => (
+                    <SelectItem key={ev.id} value={String(ev.id)}>
+                      {ev.name} ({new Date(ev.event_date).toLocaleDateString()})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2">
+                <Label>Title of Activity</Label>
+                <Input
+                  className="mt-1"
+                  value={docxTitle}
+                  onChange={(e) => setDocxTitle(e.target.value)}
+                  placeholder="Activity title"
+                />
+              </div>
+              <div>
+                <Label>Venue</Label>
+                <Input
+                  className="mt-1"
+                  value={docxVenue}
+                  onChange={(e) => setDocxVenue(e.target.value)}
+                  placeholder="Event venue"
+                />
+              </div>
+              <div>
+                <Label>Date</Label>
+                <Input
+                  className="mt-1"
+                  value={docxDate}
+                  onChange={(e) => setDocxDate(e.target.value)}
+                  placeholder="Event date"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <Label>Year Level</Label>
+                <Select
+                  value={docxYear}
+                  onValueChange={(val) => {
+                    setDocxYear(val);
+                    setDocxSection('all');
+                  }}
+                >
+                  <SelectTrigger className="mt-1">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Years</SelectItem>
+                    <SelectItem value="1">1st Year</SelectItem>
+                    <SelectItem value="2">2nd Year</SelectItem>
+                    <SelectItem value="3">3rd Year</SelectItem>
+                    <SelectItem value="4">4th Year</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label>Section</Label>
+                <Select value={docxSection} onValueChange={setDocxSection}>
+                  <SelectTrigger className="mt-1">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Sections</SelectItem>
+                    {availableSectionNames.map((sec) => (
+                      <SelectItem key={sec} value={sec}>
+                        Section {sec}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label>Students</Label>
+                <Select value={docxStatus} onValueChange={setDocxStatus}>
+                  <SelectTrigger className="mt-1">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Students</SelectItem>
+                    <SelectItem value="present">Present Only</SelectItem>
+                    <SelectItem value="absent">Absent Only</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <Label>Occupation / Position</Label>
+                <Input
+                  className="mt-1"
+                  value={docxOccupation}
+                  onChange={(e) => setDocxOccupation(e.target.value)}
+                  placeholder="Optional (blank)"
+                />
+              </div>
+              <div>
+                <Label>Agency</Label>
+                <Input
+                  className="mt-1"
+                  value={docxAgency}
+                  onChange={(e) => setDocxAgency(e.target.value)}
+                  placeholder="Optional (blank)"
+                />
+              </div>
+              <div>
+                <Label>Extra Blank Rows</Label>
+                <Input
+                  className="mt-1"
+                  type="number"
+                  min="0"
+                  max="50"
+                  value={docxExtraBlankRows}
+                  onChange={(e) => setDocxExtraBlankRows(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <DialogFooter>
+              <Button type="button" variant="secondary" onClick={() => setShowDocxModal(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={docxDownloading} className="gap-2">
+                <Download className="w-3.5 h-3.5" />
+                {docxDownloading ? 'Generating…' : 'Download Word Sheet (.docx)'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
