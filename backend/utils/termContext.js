@@ -38,6 +38,26 @@ async function runSchemaMigration() {
       )
     `);
 
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS term_users (
+        term_id INTEGER NOT NULL REFERENCES terms(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL,
+        student_id VARCHAR(100),
+        first_name VARCHAR(150),
+        last_name VARCHAR(150),
+        email VARCHAR(255),
+        role VARCHAR(50),
+        year_level VARCHAR(50),
+        section VARCHAR(100),
+        total_required_hours INTEGER DEFAULT 120,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (term_id, user_id)
+      )
+    `);
+    await client.query(
+      `CREATE INDEX IF NOT EXISTS idx_term_users_term_role ON term_users(term_id, LOWER(role))`
+    );
+
     for (const table of TERM_SCOPED_TABLES) {
       await client.query(
         `ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS term_id INTEGER REFERENCES terms(id)`
@@ -178,6 +198,26 @@ async function assertActiveTermWrite(req) {
   return term;
 }
 
+async function requireActiveTerm(req, res, next) {
+  try {
+    req.activeTerm = await assertActiveTermWrite(req);
+    next();
+  } catch (err) {
+    return res.status(err.status || 403).json({ error: err.message });
+  }
+}
+
+async function snapshotTermUsers(termId, clientOrDb = db) {
+  if (!termId) return;
+  await clientOrDb.query(
+    `INSERT INTO term_users (term_id, user_id, student_id, first_name, last_name, email, role, year_level, section, total_required_hours, created_at)
+     SELECT $1, id, student_id, first_name, last_name, email, role, year_level, section, total_required_hours, created_at
+     FROM users
+     ON CONFLICT (term_id, user_id) DO NOTHING`,
+    [termId]
+  );
+}
+
 async function getAllTermsWithSummary() {
   await ensureTermsSchema();
   const res = await db.query(`
@@ -231,5 +271,7 @@ module.exports = {
   getTermById,
   resolveTerm,
   assertActiveTermWrite,
+  requireActiveTerm,
+  snapshotTermUsers,
   getAllTermsWithSummary,
 };

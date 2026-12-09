@@ -3,7 +3,7 @@ const db = require('../config/database');
 const { authenticateToken, requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLogger');
 const { getSetting, setSetting } = require('../utils/appSettings');
-const { ensureTermsSchema, getAllTermsWithSummary, resolveTerm } = require('../utils/termContext');
+const { ensureTermsSchema, getAllTermsWithSummary, resolveTerm, snapshotTermUsers } = require('../utils/termContext');
 
 const router = express.Router();
 
@@ -84,10 +84,15 @@ router.get('/export/:dataset', authenticateToken, requireAdmin, async (req, res)
     const termId = termFilter?.id || null;
 
     const queries = {
-      users: {
-        sql: `SELECT id, student_id, first_name, last_name, email, role, year_level, section, total_required_hours, created_at FROM users ORDER BY id ASC`,
-        params: [],
-      },
+      users: termFilter && !termFilter.is_active
+        ? {
+            sql: `SELECT user_id AS id, student_id, first_name, last_name, email, role, year_level, section, total_required_hours, created_at FROM term_users WHERE term_id = $1 ORDER BY user_id ASC`,
+            params: [termId],
+          }
+        : {
+            sql: `SELECT id, student_id, first_name, last_name, email, role, year_level, section, total_required_hours, created_at FROM users ORDER BY id ASC`,
+            params: [],
+          },
       events: {
         sql: `SELECT id, name, type, event_date, start_time, end_time, location, penalty_hours, deduction_hours, is_mandatory, is_multi_session, allow_half_credit, created_at FROM events ${termId ? 'WHERE term_id = $1' : ''} ORDER BY event_date DESC`,
         params: termId ? [termId] : [],
@@ -182,6 +187,7 @@ router.post('/terms/rollover', authenticateToken, requireAdmin, async (req, res)
     const archivedBy = req.user.name || req.user.email || 'admin';
 
     if (prev) {
+      await snapshotTermUsers(prev.id, client);
       await client.query(
         `UPDATE terms
          SET is_active = false, archived_at = CURRENT_TIMESTAMP, archived_by = $1
@@ -227,6 +233,65 @@ router.post('/terms/rollover', authenticateToken, requireAdmin, async (req, res)
     await client.query('ROLLBACK');
     console.error('Term rollover error:', error);
     res.status(500).json({ error: 'Failed to roll over term' });
+  } finally {
+    client.release();
+  }
+});
+
+// DELETE /api/admin/terms/:id
+router.delete('/terms/:id', authenticateToken, requireAdmin, async (req, res) => {
+  const termId = Number(req.params.id);
+  if (!Number.isFinite(termId) || termId <= 0) {
+    return res.status(400).json({ error: 'Invalid term ID' });
+  }
+
+  await ensureTermsSchema();
+  const client = await db.getClient();
+  try {
+    await client.query('BEGIN');
+
+    const termRes = await client.query('SELECT * FROM terms WHERE id = $1', [termId]);
+    const target = termRes.rows[0];
+    if (!target) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Term not found' });
+    }
+    if (target.is_active) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Cannot delete the active term. Roll over to a new term first.' });
+    }
+
+    await client.query('DELETE FROM service_hours WHERE term_id = $1', [termId]);
+    await client.query(
+      'DELETE FROM task_applications WHERE term_id = $1 OR task_id IN (SELECT id FROM tasks WHERE term_id = $1)',
+      [termId]
+    );
+    await client.query(
+      'DELETE FROM attendance WHERE term_id = $1 OR event_id IN (SELECT id FROM events WHERE term_id = $1)',
+      [termId]
+    );
+    await client.query('DELETE FROM tasks WHERE term_id = $1', [termId]);
+    await client.query('DELETE FROM events WHERE term_id = $1', [termId]);
+    await client.query('DELETE FROM term_users WHERE term_id = $1', [termId]);
+    await client.query('DELETE FROM terms WHERE id = $1', [termId]);
+
+    await client.query('COMMIT');
+
+    const terms = await getAllTermsWithSummary();
+
+    await logActivity({
+      user: req.user,
+      action: 'term.delete',
+      entityType: 'system',
+      entityId: termId,
+      details: { year: target.year, term: target.term },
+    });
+
+    res.json(terms);
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error('Delete archived term error:', error);
+    res.status(500).json({ error: 'Failed to delete archived term' });
   } finally {
     client.release();
   }

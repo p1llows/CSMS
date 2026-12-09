@@ -15,7 +15,7 @@ const analyticsRoutes = require('./routes/analytics');
 const dashboardRoutes = require('./routes/dashboard');
 const settingsRoutes = require('./routes/settings');
 const adminRoutes = require('./routes/admin');
-const { ensureTermsSchema } = require('./utils/termContext');
+const { ensureTermsSchema, requireActiveTerm } = require('./utils/termContext');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -63,6 +63,11 @@ app.use('/uploads', express.static('uploads'));
 
 // API routes
 app.use('/api/auth', authRoutes);
+app.use('/api', (req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  if (req.path.startsWith('/admin/terms')) return next();
+  return requireActiveTerm(req, res, next);
+});
 app.use('/api/users', userRoutes);
 app.use('/api/events', eventRoutes);
 app.use('/api/attendance', attendanceRoutes);
