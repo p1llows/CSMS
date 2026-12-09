@@ -11,7 +11,7 @@ const router = express.Router();
 router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, res) => {
   try {
     dateRangeSchema.parse(req.query);
-    const { term } = await resolveTerm(req);
+    const { term, isArchived } = await resolveTerm(req);
     const termId = term.id;
 
     // 1. Fetch events and their attendance records
@@ -20,7 +20,9 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
       db.query(`SELECT event_id, user_id, status, am_in, am_out, pm_in, pm_out FROM attendance WHERE term_id = $1`, [termId]),
       db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE term_id = $1 AND LOWER(type) = 'task'`, [termId]),
       db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE term_id = $1 AND LOWER(type) = 'penalty'`, [termId]),
-      db.query(`SELECT COUNT(*)::int AS count FROM users WHERE LOWER(role) = 'student'`),
+      isArchived
+        ? db.query(`SELECT COUNT(*)::int AS count FROM term_users WHERE term_id = $1 AND LOWER(role) = 'student'`, [termId])
+        : db.query(`SELECT COUNT(*)::int AS count FROM users WHERE LOWER(role) = 'student'`),
       db.query(`
         SELECT a.event_id, COUNT(*)::int AS absent_count, e.name, e.type, e.event_date
         FROM attendance a
@@ -136,7 +138,9 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
         (e.is_mandatory === false && Number(e.deduction_hours || 0) > 0)
     );
     if (relevantEvents.length > 0) {
-      const studentsRes = await db.query(`SELECT id FROM users WHERE LOWER(role) = 'student'`);
+      const studentsRes = isArchived
+        ? await db.query(`SELECT user_id AS id FROM term_users WHERE term_id = $1 AND LOWER(role) = 'student'`, [termId])
+        : await db.query(`SELECT id FROM users WHERE LOWER(role) = 'student'`);
       const students = studentsRes.rows;
       const netPenaltyByStudent = new Map(students.map((s) => [s.id, 0]));
       for (const ev of relevantEvents) {

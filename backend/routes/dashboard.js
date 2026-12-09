@@ -12,7 +12,7 @@ const fullName = (u) => [u.first_name, u.last_name].filter(Boolean).join(' ').tr
 router.get('/', authenticateToken, async (req, res) => {
   try {
     const user = req.user;
-    const { term } = await resolveTerm(req);
+    const { term, isArchived } = await resolveTerm(req);
     const termId = term.id;
 
     // Upcoming events
@@ -37,7 +37,9 @@ router.get('/', authenticateToken, async (req, res) => {
         studentsRes,
         eventsForPenaltyRes
       ] = await Promise.all([
-        db.query(`SELECT COUNT(*)::int AS count FROM users WHERE LOWER(role) = 'student'`),
+        isArchived
+          ? db.query(`SELECT COUNT(*)::int AS count FROM term_users WHERE term_id = $1 AND LOWER(role) = 'student'`, [termId])
+          : db.query(`SELECT COUNT(*)::int AS count FROM users WHERE LOWER(role) = 'student'`),
         db.query(`
           SELECT t.id, t.title, t.hours_offered, t.status, t.created_at, t.max_participants, t.current_participants,
                  u.first_name, u.last_name
@@ -66,7 +68,9 @@ router.get('/', authenticateToken, async (req, res) => {
         `, [termId]),
         db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE term_id = $1 AND LOWER(type) = 'task'`, [termId]),
         db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE term_id = $1 AND LOWER(type) = 'penalty'`, [termId]),
-        db.query(`SELECT id FROM users WHERE LOWER(role) = 'student'`),
+        isArchived
+          ? db.query(`SELECT user_id AS id FROM term_users WHERE term_id = $1 AND LOWER(role) = 'student'`, [termId])
+          : db.query(`SELECT id FROM users WHERE LOWER(role) = 'student'`),
         db.query(`
           SELECT e.id, e.type, e.penalty_hours, e.deduction_hours,
                  COALESCE(e.is_mandatory, true) AS is_mandatory,

@@ -7,6 +7,7 @@ const { authenticateToken, requireAdminOrFaculty, requireAdmin } = require('../m
 const { paginationSchema, userCreateSchema, userUpdateSchema } = require('../utils/validation');
 const { getAdvisedSections, getAdvisedSectionsMap, setAdvisedSections } = require('../utils/adviserSections');
 const { logActivity } = require('../utils/activityLogger');
+const { requireActiveTerm, resolveTerm } = require('../utils/termContext');
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
@@ -82,7 +83,7 @@ function parseStudentUploadRow(raw) {
 }
 
 // Bulk sync students via Excel/CSV (Admin only)
-router.post('/bulk-sync', authenticateToken, requireAdmin, upload.single('file'), async (req, res) => {
+router.post('/bulk-sync', authenticateToken, requireAdmin, requireActiveTerm, upload.single('file'), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: 'No file uploaded' });
@@ -205,10 +206,16 @@ router.get('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
     const { page, limit } = paginationSchema.parse(req.query);
     const { role, search, all } = req.query;
     const fetchAll = String(all || '').toLowerCase() === 'true';
+    const { term, isArchived } = await resolveTerm(req);
 
     const conditions = [];
     const params = [];
     let paramIdx = 1;
+
+    if (isArchived) {
+      conditions.push(`term_id = $${paramIdx++}`);
+      params.push(term.id);
+    }
 
     if (role) {
       conditions.push(`LOWER(role) = $${paramIdx++}`);
@@ -223,13 +230,15 @@ router.get('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const offset = (page - 1) * limit;
+    const tableName = isArchived ? 'term_users' : 'users';
+    const idSelect = isArchived ? 'user_id AS id' : 'id';
 
-    const countRes = await db.query(`SELECT COUNT(*)::int AS total FROM users ${whereClause}`, params);
+    const countRes = await db.query(`SELECT COUNT(*)::int AS total FROM ${tableName} ${whereClause}`, params);
     const total = countRes.rows[0]?.total || 0;
 
     let selectSql = `
-      SELECT id, student_id, first_name, last_name, email, role, year_level, section, created_at
-      FROM users
+      SELECT ${idSelect}, student_id, first_name, last_name, email, role, year_level, section, created_at
+      FROM ${tableName}
       ${whereClause}
       ORDER BY last_name ASC, first_name ASC
     `;
@@ -320,7 +329,7 @@ router.get('/:id', authenticateToken, requireAdminOrFaculty, async (req, res) =>
 });
 
 // Create user (Admin only)
-router.post('/', authenticateToken, requireAdmin, async (req, res) => {
+router.post('/', authenticateToken, requireAdmin, requireActiveTerm, async (req, res) => {
   try {
     const input = userCreateSchema.parse(req.body);
 
@@ -390,7 +399,7 @@ router.post('/', authenticateToken, requireAdmin, async (req, res) => {
 });
 
 // Update user (Admin only)
-router.put('/:id', authenticateToken, requireAdmin, async (req, res) => {
+router.put('/:id', authenticateToken, requireAdmin, requireActiveTerm, async (req, res) => {
   try {
     const { id } = req.params;
     const input = userUpdateSchema.parse(req.body);
@@ -512,7 +521,7 @@ router.put('/:id', authenticateToken, requireAdmin, async (req, res) => {
 });
 
 // Delete user (Admin only)
-router.delete('/:id', authenticateToken, requireAdmin, async (req, res) => {
+router.delete('/:id', authenticateToken, requireAdmin, requireActiveTerm, async (req, res) => {
   try {
     const { id } = req.params;
     const result = await db.query('DELETE FROM users WHERE id = $1 RETURNING id', [Number(id)]);
@@ -536,7 +545,7 @@ router.delete('/:id', authenticateToken, requireAdmin, async (req, res) => {
 });
 
 // Bulk upload students via Excel/CSV (Admin only)
-router.post('/bulk-upload', authenticateToken, requireAdmin, upload.single('file'), async (req, res) => {
+router.post('/bulk-upload', authenticateToken, requireAdmin, requireActiveTerm, upload.single('file'), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: 'No file uploaded' });

@@ -42,7 +42,7 @@ router.get('/', authenticateToken, async (req, res) => {
     await ensureSessionColumns();
     const { page, limit } = paginationSchema.parse(req.query);
     const { eventId, studentId, status, all } = req.query;
-    const { term } = await resolveTerm(req);
+    const { term, isArchived } = await resolveTerm(req);
 
     const conditions = ['term_id = $1'];
     const params = [term.id];
@@ -70,7 +70,12 @@ router.get('/', authenticateToken, async (req, res) => {
     // Special mode: load all students for a given event (unpaginated)
     if (all === 'true' && eventId) {
       const [studentsRes, recordsRes] = await Promise.all([
-        db.query(`SELECT id FROM users WHERE LOWER(role) = 'student' ORDER BY last_name ASC, first_name ASC`),
+        isArchived
+          ? db.query(
+              `SELECT user_id AS id FROM term_users WHERE term_id = $1 AND LOWER(role) = 'student' ORDER BY last_name ASC, first_name ASC`,
+              [term.id]
+            )
+          : db.query(`SELECT id FROM users WHERE LOWER(role) = 'student' ORDER BY last_name ASC, first_name ASC`),
         db.query(`SELECT user_id, event_id, status, am_in, am_out, pm_in, pm_out FROM attendance WHERE event_id = $1`, [Number(eventId)])
       ]);
 
@@ -552,18 +557,23 @@ router.get('/export/:eventId', authenticateToken, requireAdminOrFaculty, async (
 router.get('/bulk', authenticateToken, requireAdminOrFaculty, async (req, res) => {
   try {
     const { eventIds, eventType, section } = req.query || {};
-    const { term } = await resolveTerm(req);
+    const { term, isArchived } = await resolveTerm(req);
 
     const studentConds = ["LOWER(role) = 'student'"];
     const studentParams = [];
+    let spIdx = 1;
+    if (isArchived) {
+      studentConds.push(`term_id = $${spIdx++}`);
+      studentParams.push(term.id);
+    }
     if (section) {
-      studentConds.push(`LOWER(section) = $1`);
+      studentConds.push(`LOWER(section) = $${spIdx++}`);
       studentParams.push(section.toString().toLowerCase());
     }
 
     const studentsRes = await db.query(`
-      SELECT id, first_name, last_name, student_id, section
-      FROM users
+      SELECT ${isArchived ? 'user_id AS id' : 'id'}, first_name, last_name, student_id, section
+      FROM ${isArchived ? 'term_users' : 'users'}
       WHERE ${studentConds.join(' AND ')}
       ORDER BY last_name ASC, first_name ASC
     `, studentParams);
