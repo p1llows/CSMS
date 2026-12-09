@@ -24,7 +24,8 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { useTerm } from '../../context/TermContext.jsx';
 
 const initialForm = {
-  name: '',
+  first_name: '',
+  last_name: '',
   email: '',
   password: '',
   role: 'STUDENT',
@@ -54,7 +55,7 @@ const UserManagement = () => {
   // Edit modal state
   const [showEdit, setShowEdit] = useState(false);
   const [editUser, setEditUser] = useState(null);
-  const [editForm, setEditForm] = useState({ name: '', email: '', year_level: '', section: '', advised_sections: [] });
+  const [editForm, setEditForm] = useState({ first_name: '', last_name: '', email: '', year_level: '', section: '', advised_sections: [] });
   const [availableSections, setAvailableSections] = useState([]);
   const [updating, setUpdating] = useState(false);
   const [updateError, setUpdateError] = useState(null);
@@ -229,11 +230,8 @@ const UserManagement = () => {
     try {
       setCreating(true);
       setCreateError(null);
-      // Split name into first/last
-      const fullName = (createForm.name || '').trim();
-      const [first, ...rest] = fullName.split(/\s+/);
-      const first_name = first || '';
-      const last_name = rest.join(' ') || '';
+      const first_name = (createForm.first_name || '').trim();
+      const last_name = (createForm.last_name || '').trim();
       if (!first_name || !last_name) {
         setCreateError('Please provide both first and last name.');
         setCreating(false);
@@ -271,8 +269,12 @@ const UserManagement = () => {
 
   const openEdit = (u) => {
     setEditUser(u);
+    const fallbackParts = (u.name || '').trim().split(/\s+/);
+    const firstName = u.first_name ?? fallbackParts[0] ?? '';
+    const lastName = u.last_name ?? fallbackParts.slice(1).join(' ');
     setEditForm({
-      name: (u.name || `${u.first_name || ''} ${u.last_name || ''}`).trim(),
+      first_name: firstName,
+      last_name: lastName,
       email: u.email || '',
       year_level: (u.yearLevel ?? u.year_level ?? '') || '',
       section: (u.section ?? u.yearSection ?? '') || '',
@@ -336,11 +338,13 @@ const UserManagement = () => {
     try {
       setUpdating(true);
       setUpdateError(null);
-      // Split name into first/last if provided
-      const fullName = (editForm.name || '').trim();
-      const [first, ...rest] = fullName.split(/\s+/);
-      const first_name = first || '';
-      const last_name = rest.join(' ') || '';
+      const first_name = (editForm.first_name || '').trim();
+      const last_name = (editForm.last_name || '').trim();
+      if (!first_name || !last_name) {
+        setUpdateError('Please provide both first and last name.');
+        setUpdating(false);
+        return;
+      }
       const email = (editForm.email || '').trim();
 
       const editRole = (editUser.role || '').toString().toUpperCase();
@@ -351,7 +355,8 @@ const UserManagement = () => {
               year_level: editForm.year_level === '' ? null : Number(editForm.year_level),
               section: editForm.section === '' ? null : editForm.section,
             }),
-        ...(fullName ? { first_name, last_name } : {}),
+        first_name,
+        last_name,
         ...(email ? { email } : {})
       };
       const res = await axios.put(`/api/users/${editUser.id}`, payload);
@@ -585,7 +590,7 @@ const UserManagement = () => {
                             onClick={() => openEdit(u)}
                             aria-label="Edit user"
                             title="Edit"
-                            className="text-muted-foreground hover:text-primary"
+                            className="h-8 w-8 rounded-full text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
                           >
                             <Pencil className="w-4 h-4" />
                           </Button>
@@ -597,7 +602,7 @@ const UserManagement = () => {
                           onClick={() => { setUserToDelete(u); setShowDelete(true); }}
                           aria-label="Delete user"
                           title="Delete"
-                          className="text-destructive hover:text-destructive-foreground hover:bg-destructive/10"
+                          className="h-8 w-8 rounded-full text-destructive/80 hover:text-destructive hover:bg-destructive/15 transition-colors"
                         >
                           <Trash2 className="w-4 h-4" />
                         </Button>
@@ -613,7 +618,7 @@ const UserManagement = () => {
 
       {/* Create Modal */}
       <Dialog open={showCreate} onOpenChange={setShowCreate}>
-        <DialogContent>
+        <DialogContent className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>Add New Account</DialogTitle>
             <DialogDescription>Create a new user account.</DialogDescription>
@@ -622,8 +627,12 @@ const UserManagement = () => {
             {createError && <div className="text-red-600 text-sm">{createError}</div>}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <Label>Name</Label>
-                <Input name="name" value={createForm.name} onChange={onCreateChange} placeholder="First Last" required />
+                <Label>First Name</Label>
+                <Input name="first_name" value={createForm.first_name} onChange={onCreateChange} placeholder="e.g. Juan" required />
+              </div>
+              <div>
+                <Label>Last Name</Label>
+                <Input name="last_name" value={createForm.last_name} onChange={onCreateChange} placeholder="e.g. Dela Cruz" required />
               </div>
               <div>
                 <Label>Email/Username</Label>
@@ -633,7 +642,7 @@ const UserManagement = () => {
                 <Label>Password</Label>
                 <Input type="password" name="password" value={createForm.password} onChange={onCreateChange} placeholder="******" required />
               </div>
-              <div>
+              <div className="sm:col-span-2">
                 <Label>Role</Label>
                 <select name="role" value={createForm.role} onChange={onCreateChange} className="h-10 w-full rounded-md border border-input bg-background text-foreground px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <option value="ADMIN">Admin</option>
@@ -797,14 +806,20 @@ const UserManagement = () => {
       <Dialog open={showEdit} onOpenChange={setShowEdit}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Edit Student</DialogTitle>
-            <DialogDescription>Update the student details.</DialogDescription>
+            <DialogTitle>Edit Account</DialogTitle>
+            <DialogDescription>Update the account details.</DialogDescription>
           </DialogHeader>
           <form onSubmit={submitUpdate} className="space-y-4">
             {updateError && <div className="text-red-600 text-sm">{updateError}</div>}
-            <div>
-              <Label>Name</Label>
-              <Input value={editForm.name} onChange={(e) => setEditForm(prev => ({ ...prev, name: e.target.value }))} placeholder="First Last" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <Label>First Name</Label>
+                <Input value={editForm.first_name} onChange={(e) => setEditForm(prev => ({ ...prev, first_name: e.target.value }))} placeholder="First name" required />
+              </div>
+              <div>
+                <Label>Last Name</Label>
+                <Input value={editForm.last_name} onChange={(e) => setEditForm(prev => ({ ...prev, last_name: e.target.value }))} placeholder="Last name" required />
+              </div>
             </div>
             <div>
               <Label>Email</Label>
