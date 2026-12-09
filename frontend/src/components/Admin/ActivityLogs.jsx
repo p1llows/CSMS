@@ -77,11 +77,17 @@ function formatDetails(log) {
     case 'settings.update_academic_year':
       return `${d.year || ''} ${d.term || ''}`.trim() || 'Updated term';
     case 'user.create':
-      return [d.role, d.email].filter(Boolean).join(' · ') || '—';
+    case 'user.update':
+    case 'user.delete': {
+      const who = [d.name, d.email ? `(${d.email})` : null].filter(Boolean).join(' ');
+      return [d.role, who].filter(Boolean).join(' · ') || '—';
+    }
     case 'event.create':
+    case 'event.update':
+    case 'event.delete':
       return [d.name, d.type, d.event_date].filter(Boolean).join(' · ') || '—';
     case 'attendance.record':
-      return [d.event_name, d.status].filter(Boolean).join(' — ') || '—';
+      return [d.student_name, d.event_name, d.status].filter(Boolean).join(' · ') || '—';
     case 'task.impromptu_submit':
       return [d.title, d.hours ? `${d.hours}h` : null].filter(Boolean).join(' · ') || '—';
     default: {
