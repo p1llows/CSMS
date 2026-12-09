@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { Eye, EyeOff, ArrowRight, Mail, Lock, CalendarCheck, CalendarDays, Briefcase } from 'lucide-react';
+import { Eye, EyeOff, ArrowRight, Mail, Lock, CalendarCheck, CalendarDays, Briefcase, Copy, Check } from 'lucide-react';
 import React, { useState, useEffect } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,8 @@ const Login = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showContact, setShowContact] = useState(false);
+  const [contactForm, setContactForm] = useState({ email: '', topic: 'Account Access', message: '' });
+  const [copiedEmail, setCopiedEmail] = useState(false);
   const [announcement, setAnnouncement] = useState(null);
 
   useEffect(() => {
@@ -325,7 +327,12 @@ const Login = () => {
               <button
                 type="button"
                 className="font-medium text-foreground underline underline-offset-4 hover:text-primary"
-                onClick={() => setShowContact(true)}
+                onClick={() => {
+                  if (formData.email && !contactForm.email) {
+                    setContactForm((p) => ({ ...p, email: formData.email }));
+                  }
+                  setShowContact(true);
+                }}
               >
                 Contact administrator
               </button>
@@ -334,34 +341,93 @@ const Login = () => {
         </div>
 
         <Dialog open={showContact} onOpenChange={setShowContact}>
-          <DialogContent className="sm:max-w-md rounded-2xl">
+          <DialogContent className="sm:max-w-lg rounded-2xl">
             <DialogHeader>
               <DialogTitle>Contact Administrator</DialogTitle>
               <DialogDescription>Reach out to your administrator for account assistance.</DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
-              <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">Administrator Email</Label>
-                <div>
-                  <a href="mailto:govsbo@student.dmmmsu.edu.ph" className="text-sm font-medium text-primary hover:underline break-all">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/40 px-3.5 py-2.5">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Administrator Email
+                  </div>
+                  <a
+                    href="mailto:govsbo@student.dmmmsu.edu.ph"
+                    className="text-sm font-medium text-primary hover:underline break-all"
+                  >
                     govsbo@student.dmmmsu.edu.ph
                   </a>
                 </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="rounded-full h-8 px-3 text-xs gap-1.5 shrink-0"
+                  onClick={() => {
+                    navigator.clipboard?.writeText('govsbo@student.dmmmsu.edu.ph');
+                    setCopiedEmail(true);
+                    setTimeout(() => setCopiedEmail(false), 2000);
+                  }}
+                >
+                  {copiedEmail ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedEmail ? 'Copied' : 'Copy'}
+                </Button>
               </div>
-              <div className="grid grid-cols-1 gap-3">
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <Label className="text-xs text-muted-foreground mb-1.5 block">Your Email</Label>
-                  <Input type="email" className="rounded-xl" placeholder="you@example.com" />
+                  <Input
+                    type="email"
+                    className="rounded-xl"
+                    value={contactForm.email}
+                    onChange={(e) => setContactForm((p) => ({ ...p, email: e.target.value }))}
+                    placeholder="you@example.com"
+                  />
                 </div>
                 <div>
-                  <Label className="text-xs text-muted-foreground mb-1.5 block">Message</Label>
-                  <textarea className="w-full border border-input bg-background text-foreground rounded-xl px-3 py-2 text-sm" rows="3" placeholder="Briefly describe your issue" />
+                  <Label className="text-xs text-muted-foreground mb-1.5 block">Issue Type</Label>
+                  <select
+                    value={contactForm.topic}
+                    onChange={(e) => setContactForm((p) => ({ ...p, topic: e.target.value }))}
+                    className="h-10 w-full rounded-xl border border-input bg-background text-foreground px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="Account Access">Account Access</option>
+                    <option value="Password Reset">Password Reset</option>
+                    <option value="Missing Account">Missing Account</option>
+                    <option value="Other">Other</option>
+                  </select>
                 </div>
               </div>
-              <div className="flex justify-end gap-2">
-                <Button variant="ghost" type="button" className="rounded-full" onClick={() => setShowContact(false)}>Close</Button>
-                <a href="mailto:govsbo@student.dmmmsu.edu.ph?subject=Account%20Assistance&body=Please%20describe%20your%20issue." className="inline-flex items-center">
-                  <Button type="button" className="rounded-full px-5">Open Email</Button>
+
+              <div>
+                <Label className="text-xs text-muted-foreground mb-1.5 block">Message</Label>
+                <textarea
+                  className="w-full border border-input bg-background text-foreground rounded-xl px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  rows="3"
+                  value={contactForm.message}
+                  onChange={(e) => setContactForm((p) => ({ ...p, message: e.target.value }))}
+                  placeholder="Briefly describe your issue (e.g. name, student ID, section)"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <Button variant="ghost" type="button" className="rounded-full" onClick={() => setShowContact(false)}>
+                  Close
+                </Button>
+                <a
+                  href={`mailto:govsbo@student.dmmmsu.edu.ph?subject=${encodeURIComponent(
+                    `[CSMS] ${contactForm.topic}`
+                  )}&body=${encodeURIComponent(
+                    `From: ${contactForm.email || 'Not provided'}\n\n${contactForm.message || 'Please describe your issue.'}`
+                  )}`}
+                  className="inline-flex items-center"
+                >
+                  <Button type="button" className="rounded-full px-5 gap-1.5">
+                    <Mail className="w-3.5 h-3.5" />
+                    Open Email
+                  </Button>
                 </a>
               </div>
             </div>
