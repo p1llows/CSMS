@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { Search, Download, FileText, Printer, CheckCircle, XCircle, Eye, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Check, X, Users } from 'lucide-react';
+import { Search, Download, FileText, Printer, CheckCircle, XCircle, Eye, CheckSquare, ChevronLeft, ChevronRight, Clock, Check, X, Users } from 'lucide-react';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -554,11 +554,6 @@ const AttendanceManagement = () => {
       .filter(({ students }) => students.length > 0);
   }, [groupedYearSections, yearFilter, searchTerm]);
 
-  const [collapsedSections, setCollapsedSections] = useState({});
-  const toggleSection = (key) => {
-    setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
   const [sectionPage, setSectionPage] = useState(1);
   useEffect(() => {
     setSectionPage(1);
@@ -934,20 +929,11 @@ const AttendanceManagement = () => {
 
   const renderSectionGroup = (year, section, students, modePrefix, isMatrix) => {
     const secKey = `${modePrefix}|${year}|${section}`;
-    const isCollapsed = collapsedSections[secKey];
     return (
       <React.Fragment key={`${modePrefix}-${secKey}`}>
-        <tr className="bg-card hover:bg-muted/40 transition-colors">
-          <td
-            className="sticky left-0 bg-card pl-4 pr-3 py-2 text-xs font-medium text-muted-foreground cursor-pointer z-20 border-r border-border/60"
-            onClick={() => toggleSection(secKey)}
-          >
+        <tr className="bg-card">
+          <td className="sticky left-0 bg-card pl-4 pr-3 py-2 text-xs font-medium text-muted-foreground z-20 border-r border-border/60">
             <div className="inline-flex items-center gap-1.5">
-              {isCollapsed ? (
-                <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
-              )}
               <span className="text-foreground font-medium">Section {section}</span>
               <span className="text-muted-foreground tabular-nums">· {students.length}</span>
             </div>
@@ -955,7 +941,7 @@ const AttendanceManagement = () => {
           {totalEventCols > 0 && <td colSpan={totalEventCols} className="bg-card px-3 py-2" />}
           <td className="sticky right-0 bg-card w-[184px] min-w-[184px] z-20 border-l border-border/60" />
         </tr>
-        {!isCollapsed && students.map((student) => renderStudentRow(student, isMatrix))}
+        {students.map((student) => renderStudentRow(student, isMatrix))}
       </React.Fragment>
     );
   };
