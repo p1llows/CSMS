@@ -33,14 +33,19 @@ router.get('/activity-logs', authenticateToken, requireAdmin, async (req, res) =
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 30));
     const search = (req.query.search || '').toString().trim();
     const entityType = (req.query.entity_type || '').toString().trim();
+    const actorRole = (req.query.actor_role || '').toString().trim();
 
-    const conditions = [];
+    const conditions = ["action <> 'auth.login'"];
     const params = [];
     let idx = 1;
 
     if (entityType && entityType !== 'all') {
       conditions.push(`LOWER(entity_type) = $${idx++}`);
       params.push(entityType.toLowerCase());
+    }
+    if (actorRole && actorRole !== 'all') {
+      conditions.push(`UPPER(actor_role) = $${idx++}`);
+      params.push(actorRole.toUpperCase());
     }
     if (search) {
       conditions.push(`(actor_name ILIKE $${idx} OR action ILIKE $${idx} OR entity_type ILIKE $${idx} OR details::text ILIKE $${idx})`);
