@@ -769,14 +769,14 @@ const TaskManagement = () => {
             Task Management
           </h2>
         </div>
-        {!isArchivedView && user && role !== 'STUDENT' && (
-          <Button onClick={() => setShowTaskModal(true)} size="sm" className="rounded-full px-4 gap-1.5">
+        {user && role !== 'STUDENT' && (
+          <Button onClick={() => setShowTaskModal(true)} disabled={isArchivedView} size="sm" className="rounded-full px-4 gap-1.5">
             <Plus className="w-3.5 h-3.5" />
             Create Task
           </Button>
         )}
-        {!isArchivedView && user && role === 'STUDENT' && policies.allow_student_logged_tasks !== false && (
-          <Button onClick={() => setShowLogTaskModal(true)} size="sm" className="rounded-full px-4 gap-1.5">
+        {user && role === 'STUDENT' && policies.allow_student_logged_tasks !== false && (
+          <Button onClick={() => setShowLogTaskModal(true)} disabled={isArchivedView} size="sm" className="rounded-full px-4 gap-1.5">
             <Plus className="w-3.5 h-3.5" />
             Log Completed Task
           </Button>
@@ -952,7 +952,13 @@ const TaskManagement = () => {
                           <div className="text-sm sm:text-base font-medium text-foreground">{application.title}</div>
                           <div className="flex items-center gap-1">
                             <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-yellow-100 text-yellow-800">Pending</span>
-                            <button onClick={(e) => { e.stopPropagation(); setApplicationToWithdraw(application); setShowWithdrawConfirm(true); }} className="text-xs px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 hover:bg-gray-200">Cancel</button>
+                            <button
+                              disabled={isArchivedView}
+                              onClick={(e) => { e.stopPropagation(); setApplicationToWithdraw(application); setShowWithdrawConfirm(true); }}
+                              className="text-xs px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-40 disabled:pointer-events-none"
+                            >
+                              Cancel
+                            </button>
                           </div>
                         </div>
                         {application.description && (
@@ -1092,7 +1098,7 @@ const TaskManagement = () => {
                         </Card>
                       ) : (
                         items.map((app) => (
-                          <AdminApplicationCard key={app.id} app={app} onUpdate={updateApplicationStatus} />
+                          <AdminApplicationCard key={app.id} app={app} onUpdate={updateApplicationStatus} readOnly={isArchivedView} />
                         ))
                       )}
                     </div>
@@ -1118,6 +1124,7 @@ const TaskManagement = () => {
                   <Button
                     variant="outline"
                     size="sm"
+                    disabled={isArchivedView}
                     className="rounded-full px-4 mt-1"
                     onClick={() => setShowTaskModal(true)}
                   >
@@ -1133,19 +1140,21 @@ const TaskManagement = () => {
                 <div className="flex justify-between items-start mb-3 gap-2">
                   <h3 className="text-base font-semibold text-foreground">{task.title}</h3>
                   <div className="flex items-center gap-2">
-                    {!isArchivedView && (role === 'ADMIN' || role === 'FACULTY') && (
+                    {(role === 'ADMIN' || role === 'FACULTY') && (
                       <div className="flex items-center gap-1">
                         <button
                           title="Edit task"
+                          disabled={isArchivedView}
                           onClick={() => { setEditingTask(task); setShowEditModal(true); }}
-                          className="p-1 text-muted-foreground hover:text-primary"
+                          className="p-1 text-muted-foreground hover:text-primary disabled:opacity-40 disabled:pointer-events-none"
                         >
                           <Edit className="w-4 h-4" />
                         </button>
                         <button
                           title="Delete task"
+                          disabled={isArchivedView}
                           onClick={() => { setTaskToDelete(task); setShowDeleteTask(true); }}
-                          className="p-1 text-muted-foreground hover:text-destructive"
+                          className="p-1 text-muted-foreground hover:text-destructive disabled:opacity-40 disabled:pointer-events-none"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -1199,8 +1208,8 @@ const TaskManagement = () => {
 
                 {(() => {
                   const isClosedByApproval = (task.max_participants != null) && (Number(task.approved_count) >= Number(task.max_participants));
-                  return !isArchivedView && role === 'STUDENT' && task.status === 'open' && !isClosedByApproval && (task.max_participants == null || task.current_participants < task.max_participants) && (
-                  <Button className="w-full rounded-full" onClick={() => applyForTask(task.id)} disabled={!!applyingIds[task.id]}>
+                  return role === 'STUDENT' && task.status === 'open' && !isClosedByApproval && (task.max_participants == null || task.current_participants < task.max_participants) && (
+                  <Button className="w-full rounded-full" onClick={() => applyForTask(task.id)} disabled={isArchivedView || !!applyingIds[task.id]}>
                     {applyingIds[task.id] ? 'Applying...' : 'Apply for Task'}
                   </Button>
                   );
@@ -1252,7 +1261,7 @@ const TaskManagement = () => {
 };
 
 // Admin/Faculty application management card
-const AdminApplicationCard = ({ app, onUpdate }) => {
+const AdminApplicationCard = ({ app, onUpdate, readOnly = false }) => {
   const status = app.status;
   const offered = app.hours_rendered || app.hours_offered || 0;
   const [hoursInput, setHoursInput] = useState(String(offered || 1));
@@ -1310,14 +1319,16 @@ const AdminApplicationCard = ({ app, onUpdate }) => {
                 <Input
                   type="number"
                   min="1"
+                  disabled={readOnly}
                   value={hoursInput}
                   onChange={(e) => setHoursInput(e.target.value)}
                   className="w-16 h-8 text-xs"
                 />
               </div>
-              <Button variant="ghost" size="sm" onClick={() => onUpdate(app.id, 'rejected')}>Reject</Button>
+              <Button variant="ghost" size="sm" disabled={readOnly} onClick={() => onUpdate(app.id, 'rejected')}>Reject</Button>
               <Button
                 size="sm"
+                disabled={readOnly}
                 onClick={() => onUpdate(app.id, 'completed', Math.max(1, parseInt(hoursInput, 10) || offered), 'Completed (student-logged task)')}
               >
                 Approve &amp; Credit
@@ -1326,12 +1337,12 @@ const AdminApplicationCard = ({ app, onUpdate }) => {
           )}
           {status === 'pending' && !app.is_impromptu && (
             <>
-              <Button variant="ghost" onClick={() => onUpdate(app.id, 'rejected')}>Reject</Button>
-              <Button onClick={() => onUpdate(app.id, 'approved')}>Approve</Button>
+              <Button variant="ghost" disabled={readOnly} onClick={() => onUpdate(app.id, 'rejected')}>Reject</Button>
+              <Button disabled={readOnly} onClick={() => onUpdate(app.id, 'approved')}>Approve</Button>
             </>
           )}
           {status === 'approved' && (
-            <Button onClick={() => onUpdate(app.id, 'completed', offered, 'Completed (auto-deduct hours_offered)')}>
+            <Button disabled={readOnly} onClick={() => onUpdate(app.id, 'completed', offered, 'Completed (auto-deduct hours_offered)')}>
               Complete
             </Button>
           )}

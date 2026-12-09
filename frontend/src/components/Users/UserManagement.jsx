@@ -21,6 +21,7 @@ import { Label } from '@/components/ui/label';
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from '@/components/ui/table';
 
 import { useAuth } from '../../context/AuthContext.jsx';
+import { useTerm } from '../../context/TermContext.jsx';
 
 const initialForm = {
   name: '',
@@ -38,6 +39,7 @@ const getSectionKey = (s) => `${s?.year_level ?? ''}|${String(s?.section || '').
 
 const UserManagement = () => {
   const { user } = useAuth();
+  const { isArchivedView } = useTerm();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -434,6 +436,7 @@ const UserManagement = () => {
           </Button>
           <Button
             onClick={() => setShowBulk(true)}
+            disabled={isArchivedView}
             variant="outline"
             size="sm"
             className="rounded-full px-3.5 gap-1.5 border-border/80"
@@ -443,6 +446,7 @@ const UserManagement = () => {
           </Button>
           <Button
             onClick={() => setShowBulkSync(true)}
+            disabled={isArchivedView}
             variant="outline"
             size="sm"
             className="rounded-full px-3.5 gap-1.5 border-border/80"
@@ -452,6 +456,7 @@ const UserManagement = () => {
           </Button>
           <Button
             onClick={() => setShowCreate(true)}
+            disabled={isArchivedView}
             size="sm"
             className="rounded-full px-4 gap-1.5"
           >
@@ -576,6 +581,7 @@ const UserManagement = () => {
                           <Button
                             variant="ghost"
                             size="icon"
+                            disabled={isArchivedView}
                             onClick={() => openEdit(u)}
                             aria-label="Edit user"
                             title="Edit"
@@ -587,6 +593,7 @@ const UserManagement = () => {
                         <Button
                           variant="ghost"
                           size="icon"
+                          disabled={isArchivedView}
                           onClick={() => { setUserToDelete(u); setShowDelete(true); }}
                           aria-label="Delete user"
                           title="Delete"

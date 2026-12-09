@@ -8,10 +8,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
 import { useAuth } from '../../context/AuthContext.jsx';
+import { useTerm } from '../../context/TermContext.jsx';
 import { useTheme } from '../../context/ThemeContext.jsx';
 
 const Settings = () => {
   const { user, setUser } = useAuth();
+  const { isArchivedView } = useTerm();
   const { theme, setTheme } = useTheme();
   const role = useMemo(() => (user?.role || '').toString().toUpperCase(), [user]);
 
@@ -257,7 +259,7 @@ const Settings = () => {
                   </span>
                 )}
               </div>
-              <Button onClick={saveProfile} disabled={savingProfile} size="sm" className="rounded-full px-5">
+              <Button onClick={saveProfile} disabled={savingProfile || isArchivedView} size="sm" className="rounded-full px-5">
                 {savingProfile ? 'Saving...' : 'Update Profile'}
               </Button>
             </div>
@@ -317,7 +319,7 @@ const Settings = () => {
                   </span>
                 )}
               </div>
-              <Button onClick={changePassword} disabled={savingPwd} size="sm" className="rounded-full px-5">
+              <Button onClick={changePassword} disabled={savingPwd || isArchivedView} size="sm" className="rounded-full px-5">
                 {savingPwd ? 'Updating...' : 'Change Password'}
               </Button>
             </div>
@@ -382,7 +384,7 @@ const Settings = () => {
                     </span>
                   )}
                 </div>
-                <Button onClick={saveAcad} disabled={savingAcad} size="sm" className="rounded-full px-5">
+                <Button onClick={saveAcad} disabled={savingAcad || isArchivedView} size="sm" className="rounded-full px-5">
                   {savingAcad ? 'Saving...' : 'Save Academic Year'}
                 </Button>
               </div>

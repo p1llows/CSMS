@@ -442,7 +442,7 @@ const EventCalendar = () => {
   const cardClass =
     'rounded-2xl border border-border/60 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.03)] dark:shadow-none';
   const { isArchivedView } = useTerm();
-  const isAdmin = !isArchivedView && (user?.role || '').toString().toUpperCase() === 'ADMIN';
+  const isAdmin = (user?.role || '').toString().toUpperCase() === 'ADMIN';
 
   return (
     <div className="space-y-6">
@@ -456,7 +456,7 @@ const EventCalendar = () => {
           </h2>
         </div>
         {isAdmin && (
-          <Button onClick={() => { setEditingEvent(null); setShowEventModal(true); }} size="sm" className="rounded-full px-4 gap-1.5">
+          <Button onClick={() => { setEditingEvent(null); setShowEventModal(true); }} disabled={isArchivedView} size="sm" className="rounded-full px-4 gap-1.5">
             <Plus className="w-3.5 h-3.5" />
             Add Event
           </Button>
@@ -535,7 +535,7 @@ const EventCalendar = () => {
                             onClick={() => setDate(dayDate)}
                             onDoubleClick={() => {
                               setDate(dayDate);
-                              if (isAdmin) {
+                              if (isAdmin && !isArchivedView) {
                                 setEditingEvent(null);
                                 setShowEventModal(true);
                               }
@@ -664,18 +664,20 @@ const EventCalendar = () => {
                       {user?.role !== 'STUDENT' && (
                         <div className="flex items-center gap-1 shrink-0">
                           <button
+                            disabled={isArchivedView}
                             onClick={() => {
                               setEditingEvent(event);
                               setShowEventModal(true);
                             }}
-                            className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-muted transition-colors"
+                            className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-muted transition-colors disabled:opacity-40 disabled:pointer-events-none"
                             aria-label="Edit event"
                           >
                             <Edit className="w-3.5 h-3.5" />
                           </button>
                           <button
+                            disabled={isArchivedView}
                             onClick={() => { setEventToDelete(event); setShowDelete(true); }}
-                            className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                            className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-40 disabled:pointer-events-none"
                             aria-label="Delete event"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -699,6 +701,7 @@ const EventCalendar = () => {
                   <Button
                     variant="outline"
                     size="sm"
+                    disabled={isArchivedView}
                     className="rounded-full px-4"
                     onClick={() => { setEditingEvent(null); setShowEventModal(true); }}
                   >
@@ -876,19 +879,21 @@ const EventCalendar = () => {
                               <div className="inline-flex items-center gap-1">
                                 <button
                                   type="button"
+                                  disabled={isArchivedView}
                                   onClick={() => {
                                     setEditingEvent(e);
                                     setShowEventModal(true);
                                   }}
-                                  className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-muted transition-colors"
+                                  className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-muted transition-colors disabled:opacity-40 disabled:pointer-events-none"
                                   aria-label="Edit event"
                                 >
                                   <Edit className="w-3.5 h-3.5" />
                                 </button>
                                 <button
                                   type="button"
+                                  disabled={isArchivedView}
                                   onClick={() => { setEventToDelete(e); setShowDelete(true); }}
-                                  className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                                  className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-40 disabled:pointer-events-none"
                                   aria-label="Delete event"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />

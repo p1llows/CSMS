@@ -804,10 +804,16 @@ const AttendanceManagement = () => {
                   <td key={`${event.id}-${slot.key}`} className="px-2 py-3 whitespace-nowrap text-center align-middle">
                     <input
                       type="checkbox"
-                      disabled={isUpcoming}
-                      title={isUpcoming ? 'Upcoming event — attendance cannot be marked yet' : undefined}
+                      disabled={isUpcoming || isArchivedView}
+                      title={
+                        isArchivedView
+                          ? 'Archived term — read-only'
+                          : isUpcoming
+                          ? 'Upcoming event — attendance cannot be marked yet'
+                          : undefined
+                      }
                       className={`w-4 h-4 accent-primary border-border rounded focus:ring-primary ${
-                        isUpcoming ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+                        isUpcoming || isArchivedView ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
                       }`}
                       checked={slotChecked}
                       onChange={(e) => recordSessionAttendance(event.id, student.id, slot.key, e.target.checked)}
@@ -863,10 +869,16 @@ const AttendanceManagement = () => {
                 <div className="inline-flex flex-col items-center gap-0.5">
                   <input
                     type="checkbox"
-                    disabled={isUpcoming}
-                    title={isUpcoming ? 'Upcoming event — attendance cannot be marked yet' : undefined}
+                    disabled={isUpcoming || isArchivedView}
+                    title={
+                      isArchivedView
+                        ? 'Archived term — read-only'
+                        : isUpcoming
+                        ? 'Upcoming event — attendance cannot be marked yet'
+                        : undefined
+                    }
                     className={`w-4 h-4 accent-primary border-border rounded focus:ring-primary ${
-                      isUpcoming ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+                      isUpcoming || isArchivedView ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
                     }`}
                     checked={checked}
                     onChange={(e) => recordAttendance(event.id, student.id, e.target.checked ? 'present' : 'absent')}

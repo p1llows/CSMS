@@ -6,8 +6,10 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useTerm } from '../../context/TermContext.jsx';
 
 const PoliciesSettings = () => {
+  const { isArchivedView } = useTerm();
   const [policies, setPolicies] = useState({
     default_frc_penalty: 3,
     default_event_penalty: 10,
@@ -66,7 +68,7 @@ const PoliciesSettings = () => {
         </div>
         <div className="lg:col-span-2">
           <Card className={cardClass}>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <fieldset disabled={isArchivedView} className="grid grid-cols-1 sm:grid-cols-2 gap-4 disabled:opacity-60">
               <div>
                 <Label className="text-xs font-medium text-muted-foreground mb-1.5 block">Default FRC Penalty (hrs)</Label>
                 <Input
@@ -107,7 +109,7 @@ const PoliciesSettings = () => {
                   onChange={(e) => setPolicies({ ...policies, max_impromptu_hours: Number(e.target.value) })}
                 />
               </div>
-            </div>
+            </fieldset>
           </Card>
         </div>
       </div>
@@ -122,7 +124,7 @@ const PoliciesSettings = () => {
         </div>
         <div className="lg:col-span-2">
           <Card className={cardClass}>
-            <div className="divide-y divide-border/60">
+            <fieldset disabled={isArchivedView} className="divide-y divide-border/60 disabled:opacity-60">
               <label className="flex items-start gap-3 pb-4 cursor-pointer">
                 <input
                   type="checkbox"
@@ -167,7 +169,7 @@ const PoliciesSettings = () => {
                   </div>
                 </div>
               </label>
-            </div>
+            </fieldset>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div className="text-xs">
@@ -178,7 +180,7 @@ const PoliciesSettings = () => {
                   </span>
                 )}
               </div>
-              <Button onClick={savePolicies} disabled={savingPolicies} size="sm" className="rounded-full px-5">
+              <Button onClick={savePolicies} disabled={savingPolicies || isArchivedView} size="sm" className="rounded-full px-5">
                 {savingPolicies ? 'Saving...' : 'Save Policies'}
               </Button>
             </div>

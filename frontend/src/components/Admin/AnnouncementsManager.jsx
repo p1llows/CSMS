@@ -8,8 +8,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import AnnouncementBanner from '../Layout/AnnouncementBanner.jsx';
+import { useTerm } from '../../context/TermContext.jsx';
 
 const AnnouncementsManager = () => {
+  const { isArchivedView } = useTerm();
   const [announcement, setAnnouncement] = useState({
     enabled: false,
     title: '',
@@ -67,6 +69,7 @@ const AnnouncementsManager = () => {
         </div>
         <div className="lg:col-span-2">
           <Card className={cardClass}>
+            <fieldset disabled={isArchivedView} className="space-y-5 disabled:opacity-60">
             <div className="flex flex-wrap gap-6">
               <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">
                 <input
@@ -101,6 +104,7 @@ const AnnouncementsManager = () => {
               <div>
                 <Label className="text-xs font-medium text-muted-foreground mb-1.5 block">Style</Label>
                 <Select
+                  disabled={isArchivedView}
                   value={announcement.variant || 'info'}
                   onValueChange={(v) => setAnnouncement({ ...announcement, variant: v })}
                 >
@@ -123,9 +127,10 @@ const AnnouncementsManager = () => {
                 value={announcement.message}
                 onChange={(e) => setAnnouncement({ ...announcement, message: e.target.value })}
                 placeholder="Enter announcement text..."
-                className="w-full border border-input bg-background text-foreground rounded-xl px-3 py-2 text-sm"
+                className="w-full border border-input bg-background text-foreground rounded-xl px-3 py-2 text-sm disabled:cursor-not-allowed"
               />
             </div>
+            </fieldset>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div className="text-xs">
@@ -136,7 +141,7 @@ const AnnouncementsManager = () => {
                   </span>
                 )}
               </div>
-              <Button onClick={saveAnnouncement} disabled={savingAnn} size="sm" className="rounded-full px-5">
+              <Button onClick={saveAnnouncement} disabled={savingAnn || isArchivedView} size="sm" className="rounded-full px-5">
                 {savingAnn ? 'Saving...' : 'Save Announcement'}
               </Button>
             </div>

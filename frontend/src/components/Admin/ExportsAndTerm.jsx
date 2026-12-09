@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { Archive, Check, Download, Eye } from 'lucide-react';
+import { Archive, Check, Download, Eye, Trash2 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 
 import {
@@ -19,7 +19,7 @@ import { Label } from '@/components/ui/label';
 import { useTerm } from '../../context/TermContext.jsx';
 
 const ExportsAndTerm = ({ onNavigate }) => {
-  const { selectTerm, refreshTerms, selectedTerm } = useTerm();
+  const { selectTerm, refreshTerms, selectedTerm, resetToActiveTerm, isArchivedView } = useTerm();
   const [termsData, setTermsData] = useState({ current: {}, archived: [] });
   const [rolloverForm, setRolloverForm] = useState({
     year: '',
@@ -29,6 +29,8 @@ const ExportsAndTerm = ({ onNavigate }) => {
   });
   const [rollingOver, setRollingOver] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [termToDelete, setTermToDelete] = useState(null);
+  const [deletingTerm, setDeletingTerm] = useState(false);
   const [termError, setTermError] = useState('');
   const [termSuccess, setTermSuccess] = useState('');
   const [exportingKey, setExportingKey] = useState('');
@@ -98,6 +100,33 @@ const ExportsAndTerm = ({ onNavigate }) => {
       setTermError(err?.response?.data?.error || 'Failed to roll over term.');
     } finally {
       setRollingOver(false);
+    }
+  };
+
+  const executeDeleteArchivedTerm = async () => {
+    if (!termToDelete?.id) return;
+    const targetId = termToDelete.id;
+    setDeletingTerm(true);
+    setTermError('');
+    setTermSuccess('');
+    try {
+      const res = await axios.delete(`/api/admin/terms/${targetId}`);
+      setTermsData({
+        current: res.data.current || {},
+        archived: res.data.archived || [],
+      });
+      if (selectedTerm?.id === targetId) {
+        resetToActiveTerm();
+      }
+      setTermToDelete(null);
+      setTermSuccess('Archived term deleted.');
+      window.dispatchEvent(new Event('settings:academic-updated'));
+      await refreshTerms();
+    } catch (err) {
+      setTermError(err?.response?.data?.error || 'Failed to delete archived term.');
+      setTermToDelete(null);
+    } finally {
+      setDeletingTerm(false);
     }
   };
 
@@ -239,7 +268,7 @@ const ExportsAndTerm = ({ onNavigate }) => {
                     </span>
                   )}
                 </div>
-                <Button type="submit" disabled={rollingOver} size="sm" className="rounded-full px-5">
+                <Button type="submit" disabled={rollingOver || isArchivedView} size="sm" className="rounded-full px-5">
                   {rollingOver ? 'Rolling over...' : 'Archive & Switch Term'}
                 </Button>
               </div>
@@ -262,19 +291,32 @@ const ExportsAndTerm = ({ onNavigate }) => {
                           {t.archived_at ? new Date(t.archived_at).toLocaleDateString() : ''}
                         </span>
                         {t.id && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-7 rounded-full px-2.5 text-[11px] gap-1"
-                            onClick={() => {
-                              selectTerm(t.id);
-                              onNavigate?.('dashboard');
-                            }}
-                          >
-                            <Eye className="w-3 h-3" />
-                            {selectedTerm?.id === t.id ? 'Viewing' : 'View'}
-                          </Button>
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-7 rounded-full px-2.5 text-[11px] gap-1"
+                              onClick={() => {
+                                selectTerm(t.id);
+                                onNavigate?.('dashboard');
+                              }}
+                            >
+                              <Eye className="w-3 h-3" />
+                              {selectedTerm?.id === t.id ? 'Viewing' : 'View'}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={isArchivedView}
+                              title={isArchivedView ? 'Switch to active term to delete' : 'Delete archived term'}
+                              className="h-7 w-7 p-0 rounded-full text-muted-foreground hover:text-destructive"
+                              onClick={() => setTermToDelete(t)}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </div>
                         )}
                       </div>
                     </div>
@@ -302,6 +344,31 @@ const ExportsAndTerm = ({ onNavigate }) => {
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction onClick={executeRollover} disabled={rollingOver}>
               {rollingOver ? 'Rolling over...' : 'Archive & Switch Term'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={Boolean(termToDelete)} onOpenChange={(open) => { if (!open) setTermToDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Archived Term?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Permanently delete{' '}
+              <span className="font-semibold text-foreground">
+                {termToDelete ? `${termToDelete.year} ${termToDelete.term}`.trim() : ''}
+              </span>{' '}
+              and all of its events, attendance, tasks, task applications, and service hours? This cannot be undone — export a CSV/JSON backup first if needed.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingTerm}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={executeDeleteArchivedTerm}
+              disabled={deletingTerm}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deletingTerm ? 'Deleting...' : 'Delete Term'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
