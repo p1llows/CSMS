@@ -1,9 +1,10 @@
 import axios from 'axios';
-import { RefreshCw, Search } from 'lucide-react';
+import { Eye, RefreshCw, Search } from 'lucide-react';
 import React, { useEffect, useState, useCallback } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
@@ -15,16 +16,105 @@ import {
   TableRow,
 } from '@/components/ui/table';
 
+const ACTION_META = {
+  'auth.login': { label: 'Signed in', tone: 'neutral' },
+  'user.create': { label: 'Created user', tone: 'success' },
+  'user.update': { label: 'Updated user', tone: 'warning' },
+  'user.delete': { label: 'Deleted user', tone: 'danger' },
+  'user.bulk_upload': { label: 'Bulk uploaded users', tone: 'success' },
+  'user.bulk_sync': { label: 'Bulk synced users', tone: 'warning' },
+  'event.create': { label: 'Created event', tone: 'success' },
+  'event.update': { label: 'Updated event', tone: 'warning' },
+  'event.delete': { label: 'Deleted event', tone: 'danger' },
+  'attendance.record': { label: 'Recorded attendance', tone: 'info' },
+  'task.impromptu_submit': { label: 'Logged task', tone: 'info' },
+  'task.application_update': { label: 'Reviewed application', tone: 'warning' },
+  'term.rollover': { label: 'Rolled over term', tone: 'warning' },
+  'term.delete': { label: 'Deleted archived term', tone: 'danger' },
+  'settings.update_academic_year': { label: 'Updated term', tone: 'warning' },
+  'settings.update_policies': { label: 'Updated policies', tone: 'warning' },
+  'settings.update_announcement': { label: 'Updated announcement', tone: 'info' },
+  'admin.export_data': { label: 'Exported data', tone: 'info' },
+};
+
+const TONE_CLASSES = {
+  success: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
+  warning: 'bg-amber-500/15 text-amber-700 dark:text-amber-400',
+  danger: 'bg-rose-500/15 text-rose-700 dark:text-rose-400',
+  info: 'bg-sky-500/15 text-sky-700 dark:text-sky-400',
+  neutral: 'bg-muted text-muted-foreground',
+};
+
+function getActionMeta(action = '') {
+  if (ACTION_META[action]) return ACTION_META[action];
+  const lower = action.toLowerCase();
+  const tone = lower.includes('delete') || lower.includes('reject')
+    ? 'danger'
+    : lower.includes('create') || lower.includes('approve')
+    ? 'success'
+    : lower.includes('update') || lower.includes('rollover')
+    ? 'warning'
+    : 'neutral';
+  return {
+    label: action.replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) || 'Action',
+    tone,
+  };
+}
+
+function formatDetails(log) {
+  const d = log?.details;
+  if (!d || typeof d !== 'object' || Object.keys(d).length === 0) return '—';
+
+  switch (log.action) {
+    case 'admin.export_data':
+      return `Exported ${d.rowCount ?? 0} rows as ${(d.format || 'csv').toUpperCase()}`;
+    case 'term.rollover': {
+      const next = d.next || {};
+      return `Switched to ${next.year || ''} ${next.term || ''}`.trim();
+    }
+    case 'term.delete':
+      return `Deleted ${d.year || ''} ${d.term || ''}`.trim();
+    case 'settings.update_academic_year':
+      return `${d.year || ''} ${d.term || ''}`.trim() || 'Updated term';
+    case 'user.create':
+      return [d.role, d.email].filter(Boolean).join(' · ') || '—';
+    case 'event.create':
+      return [d.name, d.type, d.event_date].filter(Boolean).join(' · ') || '—';
+    case 'attendance.record':
+      return [d.event_name, d.status].filter(Boolean).join(' — ') || '—';
+    case 'task.impromptu_submit':
+      return [d.title, d.hours ? `${d.hours}h` : null].filter(Boolean).join(' · ') || '—';
+    default: {
+      const pairs = Object.entries(d)
+        .filter(([, v]) => v !== null && v !== undefined && typeof v !== 'object')
+        .slice(0, 3)
+        .map(([k, v]) => `${k}: ${v}`);
+      return pairs.length ? pairs.join(' · ') : 'View details';
+    }
+  }
+}
+
 const ActivityLogs = () => {
   const [logs, setLogs] = useState([]);
   const [logsLoading, setLogsLoading] = useState(true);
   const [logSearch, setLogSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [logEntity, setLogEntity] = useState('all');
+  const [logRole, setLogRole] = useState('all');
   const [logPage, setLogPage] = useState(1);
+  const [logLimit, setLogLimit] = useState(25);
   const [logPagination, setLogPagination] = useState({ page: 1, pages: 1, total: 0 });
+  const [selectedLog, setSelectedLog] = useState(null);
 
   const cardClass =
     'rounded-2xl border border-border/60 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.03)] dark:shadow-none overflow-hidden';
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(logSearch.trim());
+    }, 250);
+    return () => clearTimeout(t);
+  }, [logSearch]);
 
   const fetchLogs = useCallback(async (pageOverride) => {
     try {
@@ -33,9 +123,10 @@ const ActivityLogs = () => {
       const res = await axios.get('/api/admin/activity-logs', {
         params: {
           page: targetPage,
-          limit: 25,
-          search: logSearch.trim() || undefined,
+          limit: logLimit,
+          search: debouncedSearch || undefined,
           entity_type: logEntity !== 'all' ? logEntity : undefined,
+          actor_role: logRole !== 'all' ? logRole : undefined,
         },
       });
       setLogs(res.data?.logs || []);
@@ -45,7 +136,7 @@ const ActivityLogs = () => {
     } finally {
       setLogsLoading(false);
     }
-  }, [logPage, logSearch, logEntity]);
+  }, [logPage, logLimit, debouncedSearch, logEntity, logRole]);
 
   useEffect(() => {
     fetchLogs();
@@ -85,21 +176,34 @@ const ActivityLogs = () => {
             className="pl-9 rounded-xl bg-card"
           />
         </div>
-        <Select value={logEntity} onValueChange={(v) => { setLogEntity(v); setLogPage(1); }}>
-          <SelectTrigger className="w-full sm:w-[190px] rounded-xl bg-card">
-            <SelectValue placeholder="All Entities" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Entities</SelectItem>
-            <SelectItem value="user">Users</SelectItem>
-            <SelectItem value="event">Events</SelectItem>
-            <SelectItem value="attendance">Attendance</SelectItem>
-            <SelectItem value="task">Tasks</SelectItem>
-            <SelectItem value="task_application">Task Applications</SelectItem>
-            <SelectItem value="settings">Settings</SelectItem>
-            <SelectItem value="system">System</SelectItem>
-          </SelectContent>
-        </Select>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={logRole} onValueChange={(v) => { setLogRole(v); setLogPage(1); }}>
+            <SelectTrigger className="w-full sm:w-[150px] rounded-xl bg-card">
+              <SelectValue placeholder="All Roles" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Roles</SelectItem>
+              <SelectItem value="ADMIN">Admin</SelectItem>
+              <SelectItem value="FACULTY">Faculty</SelectItem>
+              <SelectItem value="STUDENT">Student</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={logEntity} onValueChange={(v) => { setLogEntity(v); setLogPage(1); }}>
+            <SelectTrigger className="w-full sm:w-[180px] rounded-xl bg-card">
+              <SelectValue placeholder="All Entities" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Entities</SelectItem>
+              <SelectItem value="user">Users</SelectItem>
+              <SelectItem value="event">Events</SelectItem>
+              <SelectItem value="attendance">Attendance</SelectItem>
+              <SelectItem value="task">Tasks</SelectItem>
+              <SelectItem value="task_application">Task Applications</SelectItem>
+              <SelectItem value="settings">Settings</SelectItem>
+              <SelectItem value="system">System</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       {/* Table Card */}
@@ -113,55 +217,91 @@ const ActivityLogs = () => {
                 <TableHead className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Action</TableHead>
                 <TableHead className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Target</TableHead>
                 <TableHead className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Details</TableHead>
+                <TableHead className="w-10" />
               </TableRow>
             </TableHeader>
             <TableBody>
               {logsLoading ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-10 text-center text-sm text-muted-foreground">
+                  <TableCell colSpan={6} className="py-10 text-center text-sm text-muted-foreground">
                     Loading activity logs...
                   </TableCell>
                 </TableRow>
               ) : logs.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-10 text-center text-sm text-muted-foreground">
-                    No activity logs recorded yet.
+                  <TableCell colSpan={6} className="py-10 text-center text-sm text-muted-foreground">
+                    No activity logs found.
                   </TableCell>
                 </TableRow>
               ) : (
-                logs.map((log) => (
-                  <TableRow key={log.id} className="hover:bg-muted/35 transition-colors border-border/60">
-                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
-                      {new Date(log.created_at).toLocaleString()}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <span className="font-medium text-foreground text-sm">{log.actor_name || 'System'}</span>
-                      {log.actor_role && (
-                        <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-muted text-muted-foreground">
-                          {log.actor_role}
+                logs.map((log) => {
+                  const meta = getActionMeta(log.action);
+                  const summary = formatDetails(log);
+                  const hasDetails = log.details && Object.keys(log.details).length > 0;
+                  return (
+                    <TableRow
+                      key={log.id}
+                      onClick={() => setSelectedLog(log)}
+                      className="hover:bg-muted/35 transition-colors border-border/60 cursor-pointer"
+                    >
+                      <TableCell className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
+                        {new Date(log.created_at).toLocaleString()}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <span className="font-medium text-foreground text-sm">{log.actor_name || 'System'}</span>
+                        {log.actor_role && (
+                          <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-muted text-muted-foreground">
+                            {log.actor_role}
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium ${TONE_CLASSES[meta.tone]}`}>
+                          {meta.label}
                         </span>
-                      )}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-primary/10 text-primary">
-                        {log.action}
-                      </span>
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
-                      {log.entity_type || '—'}{log.entity_id ? ` #${log.entity_id}` : ''}
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground max-w-xs truncate" title={JSON.stringify(log.details)}>
-                      {log.details && Object.keys(log.details).length > 0 ? JSON.stringify(log.details) : '—'}
-                    </TableCell>
-                  </TableRow>
-                ))
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                        {log.entity_type || '—'}{log.entity_id ? ` #${log.entity_id}` : ''}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground max-w-xs truncate">
+                        {summary}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {hasDetails && (
+                          <span className="inline-flex items-center justify-center w-7 h-7 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted">
+                            <Eye className="w-3.5 h-3.5" />
+                          </span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
               )}
             </TableBody>
           </Table>
         </div>
 
-        <div className="px-4 py-3 border-t border-border/60 bg-muted/20 flex items-center justify-between text-xs text-muted-foreground">
-          <span className="tabular-nums">{logPagination.total} total entries</span>
+        <div className="px-4 py-3 border-t border-border/60 bg-muted/20 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
+          <div className="flex items-center gap-3">
+            <span className="tabular-nums">{logPagination.total} total entries</span>
+            <div className="flex items-center gap-1.5">
+              <span>Rows:</span>
+              <Select
+                value={String(logLimit)}
+                onValueChange={(v) => { setLogLimit(Number(v)); setLogPage(1); }}
+              >
+                <SelectTrigger className="h-7 w-[70px] rounded-full text-xs bg-card">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="10">10</SelectItem>
+                  <SelectItem value="25">25</SelectItem>
+                  <SelectItem value="50">50</SelectItem>
+                  <SelectItem value="100">100</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" className="rounded-full h-7 px-3 text-xs" disabled={logPage <= 1} onClick={() => setLogPage((p) => p - 1)}>
               Prev
@@ -173,6 +313,44 @@ const ActivityLogs = () => {
           </div>
         </div>
       </Card>
+
+      {/* Log Detail Inspector */}
+      <Dialog open={Boolean(selectedLog)} onOpenChange={(open) => { if (!open) setSelectedLog(null); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{selectedLog ? getActionMeta(selectedLog.action).label : 'Activity Detail'}</DialogTitle>
+            <DialogDescription>
+              {selectedLog ? `${new Date(selectedLog.created_at).toLocaleString()} · ${selectedLog.action}` : ''}
+            </DialogDescription>
+          </DialogHeader>
+          {selectedLog && (
+            <div className="space-y-3 text-sm">
+              <div className="grid grid-cols-2 gap-3 rounded-xl bg-muted/40 p-3 text-xs">
+                <div>
+                  <div className="text-muted-foreground">Actor</div>
+                  <div className="font-medium text-foreground mt-0.5">
+                    {selectedLog.actor_name || 'System'} {selectedLog.actor_role ? `(${selectedLog.actor_role})` : ''}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">Target</div>
+                  <div className="font-medium text-foreground mt-0.5">
+                    {selectedLog.entity_type || '—'}{selectedLog.entity_id ? ` #${selectedLog.entity_id}` : ''}
+                  </div>
+                </div>
+              </div>
+              <div>
+                <div className="text-xs font-medium text-muted-foreground mb-1.5">Details</div>
+                <pre className="rounded-xl bg-muted/40 p-3 text-xs overflow-x-auto max-h-64 text-foreground">
+                  {selectedLog.details && Object.keys(selectedLog.details).length > 0
+                    ? JSON.stringify(selectedLog.details, null, 2)
+                    : 'No additional details recorded.'}
+                </pre>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
