@@ -1624,164 +1624,180 @@ const AttendanceManagement = () => {
 
       {/* DMMMSU-TM-F009 Word Attendance Sheet Export Dialog */}
       <Dialog open={showDocxModal} onOpenChange={setShowDocxModal}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="sm:max-w-2xl rounded-2xl">
           <DialogHeader>
             <DialogTitle>Export Event Attendance Sheet (.docx)</DialogTitle>
             <DialogDescription>
               Generates the official DMMMSU-TM-F009 Word attendance sheet pre-populated with student names and emails as contact details.
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={submitDocxExport} className="space-y-4">
+          <form onSubmit={submitDocxExport} className="space-y-5">
             {docxError && <div className="text-sm text-destructive">{docxError}</div>}
 
-            <div>
-              <Label>Event</Label>
-              <Select value={docxEventId} onValueChange={handleDocxEventChange}>
-                <SelectTrigger className="mt-1">
-                  <SelectValue placeholder="Select an event" />
-                </SelectTrigger>
-                <SelectContent>
-                  {events.map((ev) => (
-                    <SelectItem key={ev.id} value={String(ev.id)}>
-                      {ev.name} ({new Date(ev.event_date).toLocaleDateString()})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="sm:col-span-2">
-                <Label>Title of Activity</Label>
-                <Input
-                  className="mt-1"
-                  value={docxTitle}
-                  onChange={(e) => setDocxTitle(e.target.value)}
-                  placeholder="Activity title"
-                />
+            <div className="space-y-3">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Activity Details
               </div>
-              <div>
-                <Label>Venue</Label>
-                <Input
-                  className="mt-1"
-                  value={docxVenue}
-                  onChange={(e) => setDocxVenue(e.target.value)}
-                  placeholder="Event venue"
-                />
-              </div>
-              <div>
-                <Label>Date</Label>
-                <Input
-                  className="mt-1"
-                  value={docxDate}
-                  onChange={(e) => setDocxDate(e.target.value)}
-                  placeholder="Event date"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <Label>Year Level</Label>
-                <Select
-                  value={docxYear}
-                  onValueChange={(val) => {
-                    setDocxYear(val);
-                    setDocxSection('all');
-                  }}
-                >
-                  <SelectTrigger className="mt-1">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Years</SelectItem>
-                    <SelectItem value="1">1st Year</SelectItem>
-                    <SelectItem value="2">2nd Year</SelectItem>
-                    <SelectItem value="3">3rd Year</SelectItem>
-                    <SelectItem value="4">4th Year</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label>Section</Label>
-                <Select value={docxSection} onValueChange={setDocxSection}>
-                  <SelectTrigger className="mt-1">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Sections</SelectItem>
-                    {availableSectionNames.map((sec) => (
-                      <SelectItem key={sec} value={sec}>
-                        Section {sec}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label>Students</Label>
-                <Select value={docxStatus} onValueChange={setDocxStatus}>
-                  <SelectTrigger className="mt-1">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Students</SelectItem>
-                    <SelectItem value="present">Present Only</SelectItem>
-                    <SelectItem value="absent">Absent Only</SelectItem>
-                  </SelectContent>
-                </Select>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="sm:col-span-2">
+                  <Label className="text-xs text-muted-foreground">Event</Label>
+                  <Select value={docxEventId} onValueChange={handleDocxEventChange}>
+                    <SelectTrigger className="mt-1 rounded-xl">
+                      <SelectValue placeholder="Select an event" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {events.map((ev) => (
+                        <SelectItem key={ev.id} value={String(ev.id)}>
+                          {ev.name} ({new Date(ev.event_date).toLocaleDateString()})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="sm:col-span-2">
+                  <Label className="text-xs text-muted-foreground">Title of Activity</Label>
+                  <Input
+                    className="mt-1 rounded-xl"
+                    value={docxTitle}
+                    onChange={(e) => setDocxTitle(e.target.value)}
+                    placeholder="Activity title"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs text-muted-foreground">Venue</Label>
+                  <Input
+                    className="mt-1 rounded-xl"
+                    value={docxVenue}
+                    onChange={(e) => setDocxVenue(e.target.value)}
+                    placeholder="Event venue"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs text-muted-foreground">Date</Label>
+                  <Input
+                    className="mt-1 rounded-xl"
+                    value={docxDate}
+                    onChange={(e) => setDocxDate(e.target.value)}
+                    placeholder="Event date"
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <Label>Occupation / Position</Label>
-                <Input
-                  className="mt-1"
-                  value={docxOccupation}
-                  onChange={(e) => setDocxOccupation(e.target.value)}
-                  placeholder="Optional (blank)"
-                />
+            <div className="space-y-3 pt-3 border-t border-border/60">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Student Filter
               </div>
-              <div>
-                <Label>Agency</Label>
-                <Input
-                  className="mt-1"
-                  value={docxAgency}
-                  onChange={(e) => setDocxAgency(e.target.value)}
-                  placeholder="Optional (blank)"
-                />
-              </div>
-              <div>
-                <Label>Extra Blank Rows</Label>
-                <Input
-                  className="mt-1"
-                  type="number"
-                  min="0"
-                  max="50"
-                  value={docxExtraBlankRows}
-                  onChange={(e) => setDocxExtraBlankRows(e.target.value)}
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <div>
+                  <Label className="text-xs text-muted-foreground">Year Level</Label>
+                  <Select
+                    value={docxYear}
+                    onValueChange={(val) => {
+                      setDocxYear(val);
+                      setDocxSection('all');
+                    }}
+                  >
+                    <SelectTrigger className="mt-1 rounded-xl">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Years</SelectItem>
+                      <SelectItem value="1">1st Year</SelectItem>
+                      <SelectItem value="2">2nd Year</SelectItem>
+                      <SelectItem value="3">3rd Year</SelectItem>
+                      <SelectItem value="4">4th Year</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label className="text-xs text-muted-foreground">Section</Label>
+                  <Select value={docxSection} onValueChange={setDocxSection}>
+                    <SelectTrigger className="mt-1 rounded-xl">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Sections</SelectItem>
+                      {availableSectionNames.map((sec) => (
+                        <SelectItem key={sec} value={sec}>
+                          Section {sec}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label className="text-xs text-muted-foreground">Students</Label>
+                  <Select value={docxStatus} onValueChange={setDocxStatus}>
+                    <SelectTrigger className="mt-1 rounded-xl">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Students</SelectItem>
+                      <SelectItem value="present">Present Only</SelectItem>
+                      <SelectItem value="absent">Absent Only</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
             </div>
 
-            <DialogFooter className="flex-wrap gap-2">
-              <Button type="button" variant="secondary" onClick={() => setShowDocxModal(false)}>
+            <div className="space-y-3 pt-3 border-t border-border/60">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Sheet Options
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <div>
+                  <Label className="text-xs text-muted-foreground">Occupation / Position</Label>
+                  <Input
+                    className="mt-1 rounded-xl"
+                    value={docxOccupation}
+                    onChange={(e) => setDocxOccupation(e.target.value)}
+                    placeholder="Optional (blank)"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs text-muted-foreground">Agency</Label>
+                  <Input
+                    className="mt-1 rounded-xl"
+                    value={docxAgency}
+                    onChange={(e) => setDocxAgency(e.target.value)}
+                    placeholder="Optional (blank)"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs text-muted-foreground">Extra Blank Rows</Label>
+                  <Input
+                    className="mt-1 rounded-xl"
+                    type="number"
+                    min="0"
+                    max="50"
+                    value={docxExtraBlankRows}
+                    onChange={(e) => setDocxExtraBlankRows(e.target.value)}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <DialogFooter className="flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 pt-2 border-t border-border/60">
+              <Button type="button" variant="ghost" className="rounded-full" onClick={() => setShowDocxModal(false)}>
                 Cancel
               </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleBrowserPrintIso}
-                className="gap-2"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                Print in Browser
-              </Button>
-              <Button type="submit" disabled={docxDownloading} className="gap-2">
-                <Download className="w-3.5 h-3.5" />
-                {docxDownloading ? 'Generating…' : 'Download Word Sheet (.docx)'}
-              </Button>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleBrowserPrintIso}
+                  className="rounded-full gap-2"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Print in Browser
+                </Button>
+                <Button type="submit" disabled={docxDownloading} className="rounded-full px-5 gap-2">
+                  <Download className="w-3.5 h-3.5" />
+                  {docxDownloading ? 'Generating…' : 'Download Word Sheet (.docx)'}
+                </Button>
+              </div>
             </DialogFooter>
           </form>
         </DialogContent>
