@@ -128,6 +128,25 @@ router.put('/me/password', authenticateToken, async (req, res) => {
 router.get('/settings/terms', authenticateToken, async (req, res) => {
   try {
     const terms = await getAllTermsWithSummary();
+    if ((req.user?.role || '').toUpperCase() === 'STUDENT') {
+      const memberRes = await db.query(
+        `SELECT DISTINCT term_id FROM (
+           SELECT term_id FROM term_users WHERE user_id = $1
+           UNION
+           SELECT term_id FROM attendance WHERE user_id = $1
+           UNION
+           SELECT term_id FROM service_hours WHERE user_id = $1
+           UNION
+           SELECT term_id FROM task_applications WHERE user_id = $1
+         ) t
+         WHERE term_id IS NOT NULL`,
+        [req.user.id]
+      );
+      const allowedIds = new Set(memberRes.rows.map((r) => r.term_id));
+      const archived = (terms.archived || []).filter((t) => allowedIds.has(t.id));
+      const all = [terms.current, ...archived].filter((t) => t && t.id);
+      return res.json({ current: terms.current, archived, all });
+    }
     res.json(terms);
   } catch (error) {
     console.error('Get terms error:', error);
