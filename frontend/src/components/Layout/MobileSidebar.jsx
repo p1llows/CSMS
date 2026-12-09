@@ -99,36 +99,54 @@ const MobileSidebar = ({ activeTab, setActiveTab }) => {
     return () => { window.removeEventListener('tasks:refresh', handler); clearInterval(id); };
   }, [user]);
 
-  const getMenuItems = () => {
+  const getMenuSections = () => {
     if (user?.role === 'STUDENT') {
       return [
-        { id: 'dashboard', label: 'Dashboard', icon: Home },
-        { id: 'events', label: 'Events and Calendar', icon: Calendar },
-        { id: 'attendance', label: 'My Attendance', icon: Users },
-        { id: 'tasks', label: 'Available Tasks', icon: ClipboardList },
+        {
+          label: 'Overview',
+          items: [
+            { id: 'dashboard', label: 'Dashboard', icon: Home },
+            { id: 'events', label: 'Events and Calendar', icon: Calendar },
+            { id: 'attendance', label: 'My Attendance', icon: Users },
+            { id: 'tasks', label: 'Available Tasks', icon: ClipboardList },
+          ],
+        },
+        {
+          label: 'Settings',
+          items: [{ id: 'settings', label: 'App Settings', icon: Settings }],
+        },
       ];
-    } else {
-      // Admin/Faculty combined item
-      const items = [
-        { id: 'dashboard', label: 'Dashboard', icon: Home },
-        { id: 'events', label: 'Events and Calendar', icon: Calendar },
-        { id: 'attendance', label: 'Attendance', icon: Users },
-        { id: 'tasks', label: 'Tasks', icon: ClipboardList },
-      ];
-      const isAdmin = (user?.role || '').toString().toUpperCase() === 'ADMIN';
-      if (isAdmin) {
-        items.splice(3, 0, { id: 'users', label: 'User Management', icon: Users });
-        items.push({ id: 'analytics', label: 'Analytics', icon: BarChart3 });
-        items.push({ id: 'activity-logs', label: 'Activity Logs', icon: Activity });
-        items.push({ id: 'policies', label: 'Policies & Defaults', icon: SlidersHorizontal });
-        items.push({ id: 'announcements', label: 'Announcements', icon: Megaphone });
-        items.push({ id: 'exports-term', label: 'Exports & Term', icon: Download });
-      }
-      return items;
     }
+
+    const mainItems = [
+      { id: 'dashboard', label: 'Dashboard', icon: Home },
+      { id: 'events', label: 'Events and Calendar', icon: Calendar },
+      { id: 'attendance', label: 'Attendance', icon: Users },
+      { id: 'tasks', label: 'Tasks', icon: ClipboardList },
+    ];
+    const isAdmin = (user?.role || '').toString().toUpperCase() === 'ADMIN';
+    if (isAdmin) {
+      mainItems.splice(3, 0, { id: 'users', label: 'User Management', icon: Users });
+      mainItems.push({ id: 'analytics', label: 'Analytics', icon: BarChart3 });
+    }
+
+    const settingsItems = isAdmin
+      ? [
+          { id: 'activity-logs', label: 'Activity Logs', icon: Activity },
+          { id: 'policies', label: 'Policies & Defaults', icon: SlidersHorizontal },
+          { id: 'announcements', label: 'Announcements', icon: Megaphone },
+          { id: 'exports-term', label: 'Exports & Term', icon: Download },
+          { id: 'settings', label: 'App Settings', icon: Settings },
+        ]
+      : [{ id: 'settings', label: 'App Settings', icon: Settings }];
+
+    return [
+      { label: 'Overview', items: mainItems },
+      { label: 'Settings', items: settingsItems },
+    ];
   };
 
-  const menuItems = getMenuItems();
+  const menuSections = getMenuSections();
 
   const handleTabChange = (tabId) => {
     setActiveTab(tabId);
@@ -185,59 +203,55 @@ const MobileSidebar = ({ activeTab, setActiveTab }) => {
             </div>
 
             {/* Navigation */}
-            <nav className="flex-1 py-2 px-3 space-y-1 overflow-y-auto">
-              {menuItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                return (
-                  <Button
-                    key={item.id}
-                    variant="ghost"
-                    aria-current={isActive ? 'page' : undefined}
-                    className={cn(
-                      'w-full justify-start text-left rounded-lg px-3 py-2.5 h-10 text-sm font-medium text-white/85',
-                      'hover:bg-white/15 hover:text-white',
-                      isActive && 'bg-primary-100 text-primary-800 hover:bg-primary-100/90 hover:text-primary-800 dark:bg-primary-200/90 dark:text-primary-900 dark:hover:bg-primary-200 dark:hover:text-primary-900 font-semibold shadow-sm'
-                    )}
-                    onClick={() => handleTabChange(item.id)}
-                  >
-                    <Icon className="w-5 h-5 mr-3" />
-                    <span className="flex-1 text-left">{item.label}</span>
-                    {item.id === 'tasks' && taskBadge > 0 && (
-                      <span
+            <nav className="flex-1 py-2 px-3 space-y-5 overflow-y-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+              {menuSections.map((section) => (
+                <div key={section.label} className="space-y-1">
+                  <div className="px-3 pb-1 text-[11px] font-medium tracking-wider text-white/60 uppercase">
+                    {section.label}
+                  </div>
+                  {section.items.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = activeTab === item.id;
+                    return (
+                      <Button
+                        key={item.id}
+                        variant="ghost"
+                        aria-current={isActive ? 'page' : undefined}
                         className={cn(
-                          'ml-auto inline-flex items-center justify-center min-w-[20px] h-5 px-2 rounded-full text-xs font-semibold',
-                          isActive ? 'bg-[#E91E63] text-white' : 'bg-white/25 text-white'
+                          'w-full justify-start text-left rounded-lg px-3 py-2.5 h-10 text-sm font-medium text-white/85',
+                          'hover:bg-white/15 hover:text-white',
+                          isActive && 'bg-primary-100 text-primary-800 hover:bg-primary-100/90 hover:text-primary-800 dark:bg-primary-200/90 dark:text-primary-900 dark:hover:bg-primary-200 dark:hover:text-primary-900 font-semibold shadow-sm'
                         )}
+                        onClick={() => handleTabChange(item.id)}
                       >
-                        {taskBadge}
-                      </span>
-                    )}
-                  </Button>
-                );
-              })}
+                        <Icon className="w-5 h-5 mr-3" />
+                        <span className="flex-1 text-left">{item.label}</span>
+                        {item.id === 'tasks' && taskBadge > 0 && (
+                          <span
+                            className={cn(
+                              'ml-auto inline-flex items-center justify-center min-w-[20px] h-5 px-2 rounded-full text-xs font-semibold',
+                              isActive ? 'bg-[#E91E63] text-white' : 'bg-white/25 text-white'
+                            )}
+                          >
+                            {taskBadge}
+                          </span>
+                        )}
+                      </Button>
+                    );
+                  })}
+                </div>
+              ))}
             </nav>
 
             {/* Footer */}
             <div className="p-3 border-t border-white/15 space-y-1">
               <Button
                 variant="ghost"
-                className={cn(
-                  'w-full justify-start rounded-lg px-3 py-2.5 h-10 text-sm font-medium text-white/85 hover:bg-white/15 hover:text-white',
-                  activeTab === 'settings' && 'bg-primary-100 text-primary-800 hover:bg-primary-100/90 hover:text-primary-800 dark:bg-primary-200/90 dark:text-primary-900 dark:hover:bg-primary-200 dark:hover:text-primary-900 font-semibold shadow-sm'
-                )}
-                onClick={() => handleTabChange('settings')}
-              >
-                <Settings className="w-5 h-5 mr-3" />
-                <span>Settings</span>
-              </Button>
-              <Button
-                variant="ghost"
-                className="w-full justify-start rounded-lg px-3 py-2.5 h-10 text-sm font-medium text-pink-100 hover:text-white hover:bg-white/15"
+                className="w-full justify-start text-left rounded-lg px-3 py-2.5 h-10 text-sm font-medium text-pink-100 hover:text-white hover:bg-white/15"
                 onClick={logout}
               >
-                <LogOut className="w-4 h-4 mr-3" />
-                <span>Logout</span>
+                <LogOut className="w-5 h-5 mr-3 shrink-0" />
+                <span className="flex-1 text-left truncate">Logout</span>
               </Button>
             </div>
           </SheetContent>
