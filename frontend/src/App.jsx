@@ -16,7 +16,9 @@ import Sidebar from './components/Layout/Sidebar.jsx';
 import TopBar from './components/Layout/TopBar.jsx';
 import TaskManagement from './components/Tasks/TaskManagement.jsx';
 import UserManagement from './components/Users/UserManagement.jsx';
+import { Archive } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
+import { TermProvider, useTerm } from './context/TermContext.jsx';
 import { ThemeProvider } from './context/ThemeContext.jsx';
 import Login from './pages/Login.jsx';
 import './index.css';
@@ -28,6 +30,7 @@ import ExportsAndTerm from './components/Admin/ExportsAndTerm.jsx';
 
 const MainApp = () => {
   const { user, loading } = useAuth();
+  const { selectedTerm, selectedTermId, isArchivedView, resetToActiveTerm } = useTerm();
   const [announcement, setAnnouncement] = useState(null);
   const [activeTab, setActiveTab] = useState(() => {
     try {
@@ -112,7 +115,7 @@ const MainApp = () => {
           : <AdminDashboard onNavigate={setActiveTab} />;
       case 'exports-term':
         return (String(user.role || '').toUpperCase() === 'ADMIN')
-          ? <ExportsAndTerm />
+          ? <ExportsAndTerm onNavigate={setActiveTab} />
           : <AdminDashboard onNavigate={setActiveTab} />;
       case 'users':
       case 'students':
@@ -143,8 +146,31 @@ const MainApp = () => {
         <TopBar activeTab={activeTab} />
         <main className="flex-1 overflow-auto">
           <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto">
+            {isArchivedView && selectedTerm && (
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+                <div className="flex items-center gap-2">
+                  <Archive className="h-4 w-4 shrink-0" />
+                  <span>
+                    Viewing archived term:{' '}
+                    <strong className="font-semibold">
+                      {selectedTerm.year} {selectedTerm.term}
+                    </strong>{' '}
+                    (Read-only — changes are disabled)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={resetToActiveTerm}
+                  className="rounded-full bg-amber-600 px-3 py-1 text-[11px] font-medium text-white hover:bg-amber-700 transition-colors"
+                >
+                  Return to Active Term
+                </button>
+              </div>
+            )}
             <AnnouncementBanner announcement={announcement} className="mb-5" />
-            {renderContent()}
+            <div key={`${activeTab}-${selectedTermId || 'active'}`}>
+              {renderContent()}
+            </div>
           </div>
         </main>
       </div>
@@ -157,7 +183,9 @@ function App() {
     <ThemeProvider>
       <Router>
         <AuthProvider>
-          <MainApp />
+          <TermProvider>
+            <MainApp />
+          </TermProvider>
         </AuthProvider>
       </Router>
     </ThemeProvider>

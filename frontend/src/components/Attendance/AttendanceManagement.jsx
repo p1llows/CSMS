@@ -11,10 +11,12 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 import { useAuth } from '../../context/AuthContext.jsx';
+import { useTerm } from '../../context/TermContext.jsx';
 import PrintableAttendanceSheet from './PrintableAttendanceSheet.jsx';
 
 const AttendanceManagement = () => {
   const { user } = useAuth();
+  const { isArchivedView } = useTerm();
   const [attendance, setAttendance] = useState([]);
   const [events, setEvents] = useState([]);
   const [students, setStudents] = useState([]);
@@ -623,6 +625,7 @@ const AttendanceManagement = () => {
   }, [listSections, searchTerm]);
 
   const recordAttendance = async (eventId, userId, status) => {
+    if (isArchivedView) return;
     try {
       console.log('Recording attendance:', { eventId, userId, status });
       
@@ -670,6 +673,7 @@ const AttendanceManagement = () => {
   };
 
   const recordSessionAttendance = async (eventId, userId, slotKey, checked) => {
+    if (isArchivedView) return;
     const key = `${userId}-${eventId}`;
     const prevRec = attendanceMap.get(key) || {
       status: 'absent',

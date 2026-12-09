@@ -1,22 +1,34 @@
 import axios from 'axios';
-import { Archive, Check, Download } from 'lucide-react';
+import { Archive, Check, Download, Eye } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useTerm } from '../../context/TermContext.jsx';
 
-const ExportsAndTerm = () => {
+const ExportsAndTerm = ({ onNavigate }) => {
+  const { selectTerm, refreshTerms, selectedTerm } = useTerm();
   const [termsData, setTermsData] = useState({ current: {}, archived: [] });
   const [rolloverForm, setRolloverForm] = useState({
     year: '',
     term: '',
     start_date: '',
     end_date: '',
-    resetTermData: false,
   });
   const [rollingOver, setRollingOver] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [termError, setTermError] = useState('');
   const [termSuccess, setTermSuccess] = useState('');
   const [exportingKey, setExportingKey] = useState('');
@@ -61,9 +73,14 @@ const ExportsAndTerm = () => {
     }
   };
 
-  const handleRollover = async (e) => {
+  const handleRollover = (e) => {
     e.preventDefault();
     if (!rolloverForm.year.trim()) return;
+    setConfirmOpen(true);
+  };
+
+  const executeRollover = async () => {
+    setConfirmOpen(false);
     setRollingOver(true);
     setTermError('');
     setTermSuccess('');
@@ -73,8 +90,10 @@ const ExportsAndTerm = () => {
         current: res.data.current || {},
         archived: res.data.archived || [],
       });
-      setRolloverForm({ year: '', term: '', start_date: '', end_date: '', resetTermData: false });
+      setRolloverForm({ year: '', term: '', start_date: '', end_date: '' });
       setTermSuccess('Term rolled over and archived.');
+      window.dispatchEvent(new Event('settings:academic-updated'));
+      await refreshTerms();
     } catch (err) {
       setTermError(err?.response?.data?.error || 'Failed to roll over term.');
     } finally {
@@ -207,17 +226,9 @@ const ExportsAndTerm = () => {
                 </div>
               </div>
 
-              <label className="flex items-start gap-2.5 text-xs text-muted-foreground cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={rolloverForm.resetTermData}
-                  onChange={(e) => setRolloverForm({ ...rolloverForm, resetTermData: e.target.checked })}
-                  className="mt-0.5 h-4 w-4 accent-primary"
-                />
-                <span>
-                  Clear attendance, task applications, and service hours for the new semester (a summary snapshot is saved to the archive first).
-                </span>
-              </label>
+              <p className="text-xs text-muted-foreground">
+                Previous term records are automatically archived and remain viewable read-only from the term switcher.
+              </p>
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <div className="text-xs">
@@ -239,16 +250,33 @@ const ExportsAndTerm = () => {
                 <h4 className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Archived Terms</h4>
                 <div className="space-y-2 max-h-44 overflow-y-auto text-xs">
                   {termsData.archived.map((t, idx) => (
-                    <div key={idx} className="flex items-center justify-between rounded-xl bg-muted/40 px-3.5 py-2.5">
+                    <div key={t.id || idx} className="flex items-center justify-between gap-3 rounded-xl bg-muted/40 px-3.5 py-2.5">
                       <div>
                         <span className="font-medium text-foreground">{t.year} {t.term}</span>
                         <span className="ml-2 text-muted-foreground">
                           ({t.summary?.events ?? 0} events · {t.summary?.task_hours_rendered ?? 0}h rendered)
                         </span>
                       </div>
-                      <span className="text-muted-foreground tabular-nums">
-                        {t.archived_at ? new Date(t.archived_at).toLocaleDateString() : ''}
-                      </span>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className="text-muted-foreground tabular-nums">
+                          {t.archived_at ? new Date(t.archived_at).toLocaleDateString() : ''}
+                        </span>
+                        {t.id && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 rounded-full px-2.5 text-[11px] gap-1"
+                            onClick={() => {
+                              selectTerm(t.id);
+                              onNavigate?.('dashboard');
+                            }}
+                          >
+                            <Eye className="w-3 h-3" />
+                            {selectedTerm?.id === t.id ? 'Viewing' : 'View'}
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -257,6 +285,27 @@ const ExportsAndTerm = () => {
           </Card>
         </div>
       </div>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Archive &amp; Switch Term?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Archive the current term and switch to{' '}
+              <span className="font-semibold text-foreground">
+                {`${rolloverForm.year.trim()} ${rolloverForm.term.trim()}`.trim()}
+              </span>
+              ? Existing records will remain viewable read-only in the archive.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={executeRollover} disabled={rollingOver}>
+              {rollingOver ? 'Rolling over...' : 'Archive & Switch Term'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };

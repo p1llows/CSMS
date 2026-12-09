@@ -1,10 +1,18 @@
-import axios from 'axios';
-import { CalendarDays } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import { Archive, CalendarDays, Check, ChevronDown } from 'lucide-react';
+import React from 'react';
 
 import { Badge } from '@/components/ui/badge';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
 import { useAuth } from '../../context/AuthContext.jsx';
+import { useTerm } from '../../context/TermContext.jsx';
 import ThemeToggle from './ThemeToggle.jsx';
 
 const TAB_TITLES = {
@@ -25,42 +33,75 @@ const TAB_TITLES = {
 
 const TopBar = ({ activeTab }) => {
   const { user } = useAuth();
-  const [academicYear, setAcademicYear] = useState(null);
-
-  useEffect(() => {
-    let mounted = true;
-    const loadAcad = async () => {
-      try {
-        const res = await axios.get('/api/settings/academic-year');
-        if (mounted && res.data?.year) {
-          setAcademicYear(res.data);
-        }
-      } catch {}
-    };
-    loadAcad();
-    const onUpdated = () => loadAcad();
-    window.addEventListener('settings:academic-updated', onUpdated);
-    return () => {
-      mounted = false;
-      window.removeEventListener('settings:academic-updated', onUpdated);
-    };
-  }, []);
+  const { allTerms, selectedTerm, isArchivedView, selectTerm } = useTerm();
 
   const title = TAB_TITLES[activeTab] || 'Dashboard';
   const roleLabel = (user?.role || '').toString().toUpperCase();
+  const formatTermLabel = (t) =>
+    t?.year ? `AY ${t.year}${t.term ? ` · ${t.term}` : ''}` : 'No Term';
 
   return (
     <header className="hidden lg:flex h-14 shrink-0 items-center justify-between border-b border-border/60 bg-card/80 backdrop-blur-md px-8 sticky top-0 z-20">
       <div className="flex items-center gap-3">
         <h1 className="text-base font-semibold tracking-tight text-foreground">{title}</h1>
-        {academicYear?.year && (
+        {selectedTerm?.year && allTerms.length <= 1 && (
           <Badge variant="secondary" className="font-normal gap-1.5 text-xs border-0">
             <CalendarDays className="h-3.5 w-3.5 text-muted-foreground" />
-            <span>
-              AY {academicYear.year}
-              {academicYear.term ? ` · ${academicYear.term}` : ''}
-            </span>
+            <span>{formatTermLabel(selectedTerm)}</span>
           </Badge>
+        )}
+        {selectedTerm?.year && allTerms.length > 1 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs transition-colors border ${
+                  isArchivedView
+                    ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/15'
+                    : 'bg-secondary text-secondary-foreground border-transparent hover:bg-secondary/80'
+                }`}
+              >
+                {isArchivedView ? (
+                  <Archive className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <CalendarDays className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                )}
+                <span>{formatTermLabel(selectedTerm)}</span>
+                {isArchivedView && (
+                  <span className="ml-0.5 text-[10px] font-semibold uppercase tracking-wider opacity-80">
+                    Archived
+                  </span>
+                )}
+                <ChevronDown className="h-3 w-3 opacity-60" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-64">
+              <DropdownMenuLabel className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                Switch Academic Term
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {allTerms.map((t) => {
+                const isSelected = t.id === selectedTerm?.id;
+                return (
+                  <DropdownMenuItem
+                    key={t.id}
+                    onClick={() => selectTerm(t.id)}
+                    className="flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <div className="flex flex-col min-w-0">
+                      <span className="text-xs font-medium truncate">
+                        {t.year} {t.term}
+                      </span>
+                      <span className="text-[10px] text-muted-foreground">
+                        {t.is_active ? 'Active term' : 'Archived (Read-only)'}
+                      </span>
+                    </div>
+                    {isSelected && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
       </div>
 

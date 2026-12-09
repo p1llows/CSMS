@@ -19,9 +19,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
 import { useAuth } from '../../context/AuthContext.jsx';
+import { useTerm } from '../../context/TermContext.jsx';
 
 const TaskManagement = () => {
   const { user } = useAuth();
+  const { isArchivedView } = useTerm();
   const role = (user?.role || '').toUpperCase();
   const [tasks, setTasks] = useState([]);
   const [myApplications, setMyApplications] = useState([]);
@@ -767,13 +769,13 @@ const TaskManagement = () => {
             Task Management
           </h2>
         </div>
-        {user && role !== 'STUDENT' && (
+        {!isArchivedView && user && role !== 'STUDENT' && (
           <Button onClick={() => setShowTaskModal(true)} size="sm" className="rounded-full px-4 gap-1.5">
             <Plus className="w-3.5 h-3.5" />
             Create Task
           </Button>
         )}
-        {user && role === 'STUDENT' && policies.allow_student_logged_tasks !== false && (
+        {!isArchivedView && user && role === 'STUDENT' && policies.allow_student_logged_tasks !== false && (
           <Button onClick={() => setShowLogTaskModal(true)} size="sm" className="rounded-full px-4 gap-1.5">
             <Plus className="w-3.5 h-3.5" />
             Log Completed Task
@@ -1131,7 +1133,7 @@ const TaskManagement = () => {
                 <div className="flex justify-between items-start mb-3 gap-2">
                   <h3 className="text-base font-semibold text-foreground">{task.title}</h3>
                   <div className="flex items-center gap-2">
-                    {(role === 'ADMIN' || role === 'FACULTY') && (
+                    {!isArchivedView && (role === 'ADMIN' || role === 'FACULTY') && (
                       <div className="flex items-center gap-1">
                         <button
                           title="Edit task"
@@ -1197,7 +1199,7 @@ const TaskManagement = () => {
 
                 {(() => {
                   const isClosedByApproval = (task.max_participants != null) && (Number(task.approved_count) >= Number(task.max_participants));
-                  return role === 'STUDENT' && task.status === 'open' && !isClosedByApproval && (task.max_participants == null || task.current_participants < task.max_participants) && (
+                  return !isArchivedView && role === 'STUDENT' && task.status === 'open' && !isClosedByApproval && (task.max_participants == null || task.current_participants < task.max_participants) && (
                   <Button className="w-full rounded-full" onClick={() => applyForTask(task.id)} disabled={!!applyingIds[task.id]}>
                     {applyingIds[task.id] ? 'Applying...' : 'Apply for Task'}
                   </Button>

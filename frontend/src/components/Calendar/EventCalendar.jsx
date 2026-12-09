@@ -21,6 +21,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
 
 import { useAuth } from '../../context/AuthContext.jsx';
+import { useTerm } from '../../context/TermContext.jsx';
 
 const parseLocalDate = (val) => {
   if (!val) return new Date(NaN);
@@ -440,7 +441,8 @@ const EventCalendar = () => {
 
   const cardClass =
     'rounded-2xl border border-border/60 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.03)] dark:shadow-none';
-  const isAdmin = (user?.role || '').toString().toUpperCase() === 'ADMIN';
+  const { isArchivedView } = useTerm();
+  const isAdmin = !isArchivedView && (user?.role || '').toString().toUpperCase() === 'ADMIN';
 
   return (
     <div className="space-y-6">
