@@ -5,6 +5,7 @@ const db = require('../config/database');
 const { authenticateToken, requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLogger');
 const { DEFAULT_POLICIES, DEFAULT_ANNOUNCEMENT, getSetting, setSetting } = require('../utils/appSettings');
+const { getActiveTerm, getAllTermsWithSummary } = require('../utils/termContext');
 
 const router = express.Router();
 
@@ -123,9 +124,30 @@ router.put('/me/password', authenticateToken, async (req, res) => {
   }
 });
 
+// GET /api/settings/terms
+router.get('/settings/terms', authenticateToken, async (req, res) => {
+  try {
+    const terms = await getAllTermsWithSummary();
+    res.json(terms);
+  } catch (error) {
+    console.error('Get terms error:', error);
+    res.status(500).json({ error: 'Failed to fetch terms' });
+  }
+});
+
 // GET /api/settings/academic-year
 router.get('/settings/academic-year', authenticateToken, async (req, res) => {
   try {
+    const active = await getActiveTerm();
+    if (active) {
+      return res.json({
+        id: active.id,
+        year: active.year,
+        term: active.term || '',
+        start_date: active.start_date || '',
+        end_date: active.end_date || '',
+      });
+    }
     await ensureSettingsTable();
     const result = await db.query(
       "SELECT value FROM system_settings WHERE key = 'academic_year'"
@@ -160,6 +182,14 @@ router.put('/settings/academic-year', authenticateToken, requireAdmin, async (re
        DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP`,
       [JSON.stringify(value)]
     );
+
+    const active = await getActiveTerm();
+    if (active) {
+      await db.query(
+        `UPDATE terms SET year = $1, term = $2, start_date = $3, end_date = $4 WHERE id = $5`,
+        [value.year, value.term, value.start_date, value.end_date, active.id]
+      );
+    }
 
     await logActivity({
       user: req.user,

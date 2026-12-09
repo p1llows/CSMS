@@ -15,6 +15,7 @@ const analyticsRoutes = require('./routes/analytics');
 const dashboardRoutes = require('./routes/dashboard');
 const settingsRoutes = require('./routes/settings');
 const adminRoutes = require('./routes/admin');
+const { ensureTermsSchema } = require('./utils/termContext');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -94,6 +95,9 @@ app.use('*', (req, res) => {
 const server = app.listen(PORT, () => {
   console.log(`🚀 Server running on port ${PORT}`);
   console.log(`📊 Environment: ${process.env.NODE_ENV || 'development'}`);
+  ensureTermsSchema().catch((err) => {
+    console.error('Failed to initialize terms schema on startup:', err.message);
+  });
 });
 
 // ---- Global error handlers ----
