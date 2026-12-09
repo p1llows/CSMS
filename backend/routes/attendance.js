@@ -258,12 +258,23 @@ router.post('/', authenticateToken, async (req, res) => {
     ]);
     const record = result.rows[0];
 
+    const stuRes = await db.query('SELECT first_name, last_name, student_id FROM users WHERE id = $1', [user_id]);
+    const stu = stuRes.rows[0];
+    const studentName = stu ? [stu.first_name, stu.last_name].filter(Boolean).join(' ').trim() : null;
+
     logActivity({
       user: req.user,
       action: 'attendance.record',
       entityType: 'attendance',
       entityId: `${user_id}-${event_id}`,
-      details: { event_id, event_name: ev.name, user_id, status: normalizedStatus },
+      details: {
+        event_id,
+        event_name: ev.name,
+        user_id,
+        student_name: studentName,
+        school_id: stu?.student_id || null,
+        status: normalizedStatus,
+      },
     });
 
     res.json({

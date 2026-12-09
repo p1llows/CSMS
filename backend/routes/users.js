@@ -385,7 +385,14 @@ router.post('/', authenticateToken, requireAdmin, requireActiveTerm, async (req,
       action: 'user.create',
       entityType: 'user',
       entityId: mappedUser.id,
-      details: { email: mappedUser.email, role: mappedUser.role },
+      details: {
+        name: mappedUser.name,
+        email: mappedUser.email,
+        role: mappedUser.role,
+        school_id: mappedUser.schoolId || null,
+        year_level: mappedUser.yearLevel,
+        section: mappedUser.yearSection,
+      },
     });
 
     res.status(201).json({ user: mappedUser });
@@ -497,11 +504,27 @@ router.put('/:id', authenticateToken, requireAdmin, requireActiveTerm, async (re
       await setAdvisedSections(updated.id, []);
     }
 
+    const updatedName = [updated.first_name, updated.last_name].filter(Boolean).join(' ').trim();
+    logActivity({
+      user: req.user,
+      action: 'user.update',
+      entityType: 'user',
+      entityId: updated.id,
+      details: {
+        name: updatedName,
+        email: updated.email,
+        role: roleUpper,
+        school_id: updated.student_id || null,
+        year_level: updated.year_level ?? null,
+        section: updated.section || null,
+      },
+    });
+
     res.json({
       user: {
         id: updated.id,
         schoolId: updated.student_id,
-        name: [updated.first_name, updated.last_name].filter(Boolean).join(' ').trim(),
+        name: updatedName,
         email: updated.email,
         role: roleUpper,
         department: null,
@@ -524,15 +547,28 @@ router.put('/:id', authenticateToken, requireAdmin, requireActiveTerm, async (re
 router.delete('/:id', authenticateToken, requireAdmin, requireActiveTerm, async (req, res) => {
   try {
     const { id } = req.params;
-    const result = await db.query('DELETE FROM users WHERE id = $1 RETURNING id', [Number(id)]);
+    const result = await db.query(
+      'DELETE FROM users WHERE id = $1 RETURNING id, first_name, last_name, email, role, student_id, year_level, section',
+      [Number(id)]
+    );
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'User not found' });
     }
+    const deleted = result.rows[0];
+    const deletedName = [deleted.first_name, deleted.last_name].filter(Boolean).join(' ').trim();
     logActivity({
       user: req.user,
       action: 'user.delete',
       entityType: 'user',
       entityId: id,
+      details: {
+        name: deletedName || deleted.email,
+        email: deleted.email,
+        role: (deleted.role || '').toUpperCase(),
+        school_id: deleted.student_id || null,
+        year_level: deleted.year_level ?? null,
+        section: deleted.section || null,
+      },
     });
     res.json({ message: 'User deleted successfully' });
   } catch (error) {

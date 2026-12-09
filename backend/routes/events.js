@@ -108,7 +108,7 @@ router.delete('/:id', authenticateToken, requireAdminOrFaculty, async (req, res)
     await assertActiveTermWrite(req);
     const { id } = req.params;
 
-    const existingResult = await db.query('SELECT created_by, term_id FROM events WHERE id = $1', [Number(id)]);
+    const existingResult = await db.query('SELECT name, type, event_date, created_by, term_id FROM events WHERE id = $1', [Number(id)]);
     const existing = existingResult.rows[0];
 
     if (!existing) {
@@ -127,6 +127,17 @@ router.delete('/:id', authenticateToken, requireAdminOrFaculty, async (req, res)
     }
 
     await db.query('DELETE FROM events WHERE id = $1', [Number(id)]);
+    logActivity({
+      user: req.user,
+      action: 'event.delete',
+      entityType: 'event',
+      entityId: Number(id),
+      details: {
+        name: existing.name,
+        type: existing.type,
+        event_date: existing.event_date ? String(existing.event_date).slice(0, 10) : null,
+      },
+    });
     return res.status(204).send();
   } catch (error) {
     console.error('Delete event error:', error);
