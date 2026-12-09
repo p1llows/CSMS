@@ -1,4 +1,5 @@
 const db = require('../config/database');
+const { getActiveTerm } = require('./termContext');
 
 /**
  * Calculate student statistics based on existing schema
@@ -9,21 +10,24 @@ const db = require('../config/database');
  * NOTE: There is no dedicated studentStats table in the current schema.
  * This function returns a computed object without persisting.
  */
-async function calculateStudentStats(studentId) {
+async function calculateStudentStats(studentId, termId = null) {
   const uid = parseInt(studentId, 10);
+  const resolvedTermId = termId || (await getActiveTerm())?.id || null;
+  const termFilter = resolvedTermId ? ' AND term_id = $2' : '';
+  const params = resolvedTermId ? [uid, resolvedTermId] : [uid];
 
   const [missedRes, renderedRes, penaltyRes] = await Promise.all([
     db.query(
-      "SELECT COUNT(*)::int AS count FROM attendance WHERE user_id = $1 AND LOWER(status) = 'absent'",
-      [uid]
+      `SELECT COUNT(*)::int AS count FROM attendance WHERE user_id = $1 AND LOWER(status) = 'absent'${termFilter}`,
+      params
     ),
     db.query(
-      "SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE user_id = $1 AND LOWER(type) = 'task'",
-      [uid]
+      `SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE user_id = $1 AND LOWER(type) = 'task'${termFilter}`,
+      params
     ),
     db.query(
-      "SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE user_id = $1 AND LOWER(type) = 'penalty'",
-      [uid]
+      `SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE user_id = $1 AND LOWER(type) = 'penalty'${termFilter}`,
+      params
     )
   ]);
 
@@ -63,14 +67,14 @@ async function recalculateAllStudentStats() {
  * @param {string|number} studentId - The student's ID
  * @returns {Promise<Object>} Student stats with user info
  */
-async function getStudentStatsWithUser(studentId) {
+async function getStudentStatsWithUser(studentId, termId = null) {
   const uid = parseInt(studentId, 10);
   const [userRes, stats] = await Promise.all([
     db.query(
       'SELECT id, student_id, first_name, last_name, email, section FROM users WHERE id = $1',
       [uid]
     ),
-    calculateStudentStats(uid)
+    calculateStudentStats(uid, termId)
   ]);
 
   const user = userRes.rows[0];

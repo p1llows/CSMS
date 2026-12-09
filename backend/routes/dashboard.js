@@ -2,6 +2,7 @@ const express = require('express');
 const db = require('../config/database');
 const { authenticateToken } = require('../middleware/auth');
 const { computeEventPenaltyDelta } = require('../utils/eventPenalty');
+const { resolveTerm } = require('../utils/termContext');
 
 const router = express.Router();
 
@@ -11,15 +12,17 @@ const fullName = (u) => [u.first_name, u.last_name].filter(Boolean).join(' ').tr
 router.get('/', authenticateToken, async (req, res) => {
   try {
     const user = req.user;
+    const { term } = await resolveTerm(req);
+    const termId = term.id;
 
     // Upcoming events
     const upcomingEventsRes = await db.query(`
       SELECT id, name, type, event_date, start_time
       FROM events
-      WHERE event_date >= CURRENT_DATE
+      WHERE term_id = $1 AND event_date >= CURRENT_DATE
       ORDER BY event_date ASC, start_time ASC
       LIMIT 10
-    `);
+    `, [termId]);
     const upcomingEvents = upcomingEventsRes.rows;
 
     if (user.role === 'ADMIN' || user.role === 'FACULTY') {
@@ -40,28 +43,29 @@ router.get('/', authenticateToken, async (req, res) => {
                  u.first_name, u.last_name
           FROM tasks t
           LEFT JOIN users u ON t.created_by = u.id
+          WHERE t.term_id = $1
           ORDER BY t.created_at DESC
           LIMIT 10
-        `),
+        `, [termId]),
         db.query(`
           SELECT e.id, e.name, e.type, e.event_date,
                  COUNT(CASE WHEN LOWER(a.status) = 'present' THEN 1 END)::int AS present_count
           FROM events e
           LEFT JOIN attendance a ON e.id = a.event_id
-          WHERE e.event_date <= CURRENT_DATE
+          WHERE e.term_id = $1 AND e.event_date <= CURRENT_DATE
           GROUP BY e.id, e.name, e.type, e.event_date, e.start_time
           ORDER BY e.event_date DESC, e.start_time DESC
           LIMIT 1
-        `),
-        db.query(`SELECT COUNT(*)::int AS count FROM events`),
+        `, [termId]),
+        db.query(`SELECT COUNT(*)::int AS count FROM events WHERE term_id = $1`, [termId]),
         db.query(`
           SELECT COUNT(*)::int AS count
           FROM attendance a
           JOIN users u ON a.user_id = u.id
-          WHERE LOWER(a.status) = 'present' AND LOWER(u.role) = 'student'
-        `),
-        db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE LOWER(type) = 'task'`),
-        db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE LOWER(type) = 'penalty'`),
+          WHERE a.term_id = $1 AND LOWER(a.status) = 'present' AND LOWER(u.role) = 'student'
+        `, [termId]),
+        db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE term_id = $1 AND LOWER(type) = 'task'`, [termId]),
+        db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE term_id = $1 AND LOWER(type) = 'penalty'`, [termId]),
         db.query(`SELECT id FROM users WHERE LOWER(role) = 'student'`),
         db.query(`
           SELECT e.id, e.type, e.penalty_hours, e.deduction_hours,
@@ -83,13 +87,14 @@ router.get('/', authenticateToken, async (req, res) => {
                  ) AS attendance_records
           FROM events e
           LEFT JOIN attendance a ON e.id = a.event_id
-          WHERE (
-            (COALESCE(e.is_mandatory, true) = true AND e.penalty_hours > 0)
-            OR (COALESCE(e.is_mandatory, true) = false AND e.deduction_hours > 0)
-          )
+          WHERE e.term_id = $1
+            AND (
+              (COALESCE(e.is_mandatory, true) = true AND e.penalty_hours > 0)
+              OR (COALESCE(e.is_mandatory, true) = false AND e.deduction_hours > 0)
+            )
             AND e.event_date <= CURRENT_DATE
           GROUP BY e.id, e.type, e.penalty_hours, e.deduction_hours, e.is_mandatory, e.is_multi_session, e.allow_half_credit
-        `)
+        `, [termId])
       ]);
 
       const totalStudents = totalStudentsRes.rows[0]?.count || 0;
@@ -190,10 +195,10 @@ router.get('/', authenticateToken, async (req, res) => {
         FROM events e
         LEFT JOIN attendance a ON e.id = a.event_id
         LEFT JOIN users u ON a.user_id = u.id
-        WHERE e.event_date <= CURRENT_DATE
+        WHERE e.term_id = $1 AND e.event_date <= CURRENT_DATE
         GROUP BY e.id, e.name, e.type, e.event_date, e.start_time
         ORDER BY e.event_date ASC, e.start_time ASC
-      `);
+      `, [termId]);
 
       const attendanceSeries = attendanceSeriesRes.rows.map(ev => ({
         id: ev.id,
@@ -222,28 +227,29 @@ router.get('/', authenticateToken, async (req, res) => {
       db.query(`
         SELECT t.id, t.title, t.hours_offered, t.max_participants, t.current_participants
         FROM tasks t
-        WHERE LOWER(t.status) = 'open'
+        WHERE t.term_id = $2
+          AND LOWER(t.status) = 'open'
           AND (t.max_participants IS NULL OR COALESCE(t.current_participants, 0) < t.max_participants)
           AND t.id NOT IN (
             SELECT task_id FROM task_applications WHERE user_id = $1 AND LOWER(status) != 'rejected'
           )
         ORDER BY t.created_at DESC
         LIMIT 10
-      `, [userId]),
+      `, [userId, termId]),
       db.query(`
         SELECT a.id, a.status, e.name AS event_name, e.type, e.event_date
         FROM attendance a
         JOIN events e ON a.event_id = e.id
-        WHERE a.user_id = $1
+        WHERE a.user_id = $1 AND a.term_id = $2
         ORDER BY a.recorded_at DESC
         LIMIT 5
-      `, [userId]),
+      `, [userId, termId]),
       db.query(`
         SELECT COALESCE(SUM(sh.hours), 0)::int AS total
         FROM service_hours sh
         JOIN tasks t ON sh.source_id = t.id
-        WHERE sh.user_id = $1 AND LOWER(sh.type) = 'task' AND LOWER(sh.source_type) = 'task'
-      `, [userId]),
+        WHERE sh.user_id = $1 AND sh.term_id = $2 AND LOWER(sh.type) = 'task' AND LOWER(sh.source_type) = 'task'
+      `, [userId, termId]),
       db.query(`
         SELECT e.id, e.type, e.penalty_hours, e.deduction_hours,
                COALESCE(e.is_mandatory, true) AS is_mandatory,
@@ -252,11 +258,12 @@ router.get('/', authenticateToken, async (req, res) => {
                a.status, a.am_in, a.am_out, a.pm_in, a.pm_out
         FROM events e
         LEFT JOIN attendance a ON a.event_id = e.id AND a.user_id = $1
-        WHERE (
-          (COALESCE(e.is_mandatory, true) = true AND e.penalty_hours > 0 AND e.event_date <= CURRENT_DATE)
-          OR (COALESCE(e.is_mandatory, true) = false AND e.deduction_hours > 0 AND a.user_id IS NOT NULL)
-        )
-      `, [userId])
+        WHERE e.term_id = $2
+          AND (
+            (COALESCE(e.is_mandatory, true) = true AND e.penalty_hours > 0 AND e.event_date <= CURRENT_DATE)
+            OR (COALESCE(e.is_mandatory, true) = false AND e.deduction_hours > 0 AND a.user_id IS NOT NULL)
+          )
+      `, [userId, termId])
     ]);
 
     const availableTasks = availableTasksRes.rows;

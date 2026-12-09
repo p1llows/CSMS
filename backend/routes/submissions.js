@@ -2,6 +2,7 @@ const express = require('express');
 const db = require('../config/database');
 const { authenticateToken, requireAdminOrFaculty, requireStudent } = require('../middleware/auth');
 const { paginationSchema } = require('../utils/validation');
+const { resolveTerm, assertActiveTermWrite } = require('../utils/termContext');
 
 const router = express.Router();
 
@@ -10,10 +11,11 @@ router.get('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
   try {
     const { page, limit } = paginationSchema.parse(req.query);
     const { status, task_id, user_id } = req.query;
+    const { term } = await resolveTerm(req);
 
-    const conditions = [];
-    const params = [];
-    let paramIdx = 1;
+    const conditions = ['ta.term_id = $1'];
+    const params = [term.id];
+    let paramIdx = 2;
 
     if (status) {
       conditions.push(`LOWER(ta.status) = $${paramIdx++}`);
@@ -117,11 +119,12 @@ router.post('/:taskId/submit', authenticateToken, requireStudent, async (req, re
       return res.status(400).json({ error: 'You have already submitted for this task' });
     }
 
+    const activeTerm = await assertActiveTermWrite(req);
     const insertResult = await db.query(
-      `INSERT INTO task_applications (task_id, user_id, status)
-       VALUES ($1, $2, 'pending')
+      `INSERT INTO task_applications (task_id, user_id, status, term_id)
+       VALUES ($1, $2, 'pending', $3)
        RETURNING id, task_id, user_id, status, applied_at`,
-      [tid, req.user.id]
+      [tid, req.user.id, activeTerm.id]
     );
 
     const app = insertResult.rows[0];
@@ -190,13 +193,14 @@ router.patch('/:id/review', authenticateToken, requireAdminOrFaculty, async (req
 
     let hoursRecorded = 0;
     if (newStatus === 'approved') {
+      const activeTerm = await assertActiveTermWrite(req);
       const hours = submission.hours_offered || 0;
       hoursRecorded = hours;
 
       await client.query(
-        `INSERT INTO service_hours (user_id, hours, type, source_id, source_type, description, recorded_by)
-         VALUES ($1, $2, 'task', $3, 'task', 'Task approved', $4)`,
-        [submission.user_id, hours, submission.task_id, req.user.id]
+        `INSERT INTO service_hours (user_id, hours, type, source_id, source_type, description, recorded_by, term_id)
+         VALUES ($1, $2, 'task', $3, 'task', 'Task approved', $4, $5)`,
+        [submission.user_id, hours, submission.task_id, req.user.id, activeTerm.id]
       );
 
       if (submission.max_participants != null && (submission.current_participants || 0) >= submission.max_participants) {
@@ -238,9 +242,10 @@ router.get('/my/submissions', authenticateToken, requireStudent, async (req, res
     const { page, limit } = paginationSchema.parse(req.query);
     const { status } = req.query;
 
-    const conditions = ['ta.user_id = $1'];
-    const params = [req.user.id];
-    let paramIdx = 2;
+    const { term } = await resolveTerm(req);
+    const conditions = ['ta.user_id = $1', 'ta.term_id = $2'];
+    const params = [req.user.id, term.id];
+    let paramIdx = 3;
 
     if (status) {
       conditions.push(`LOWER(ta.status) = $${paramIdx++}`);

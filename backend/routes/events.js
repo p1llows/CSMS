@@ -3,6 +3,7 @@ const db = require('../config/database');
 const { authenticateToken, requireAdmin, requireAdminOrFaculty } = require('../middleware/auth');
 const { paginationSchema, dateRangeSchema } = require('../utils/validation');
 const { logActivity } = require('../utils/activityLogger');
+const { resolveTerm, assertActiveTermWrite, getTermById } = require('../utils/termContext');
 
 const router = express.Router();
 
@@ -55,10 +56,11 @@ router.get('/', authenticateToken, async (req, res) => {
     const { page, limit } = paginationSchema.parse(req.query);
     const { from, to } = dateRangeSchema.parse(req.query);
     const { type, search } = req.query;
+    const { term } = await resolveTerm(req);
 
-    const conditions = [];
-    const params = [];
-    let paramIdx = 1;
+    const conditions = ['term_id = $1'];
+    const params = [term.id];
+    let paramIdx = 2;
 
     if (type) {
       conditions.push(`type = $${paramIdx++}`);
@@ -103,13 +105,20 @@ router.get('/', authenticateToken, async (req, res) => {
 // Delete event (Admin/Faculty)
 router.delete('/:id', authenticateToken, requireAdminOrFaculty, async (req, res) => {
   try {
+    await assertActiveTermWrite(req);
     const { id } = req.params;
 
-    const existingResult = await db.query('SELECT created_by FROM events WHERE id = $1', [Number(id)]);
+    const existingResult = await db.query('SELECT created_by, term_id FROM events WHERE id = $1', [Number(id)]);
     const existing = existingResult.rows[0];
 
     if (!existing) {
       return res.status(404).json({ error: 'Event not found' });
+    }
+    if (existing.term_id) {
+      const evTerm = await getTermById(existing.term_id);
+      if (evTerm && !evTerm.is_active) {
+        return res.status(403).json({ error: 'Cannot delete events in an archived term' });
+      }
     }
 
     // Faculty can delete only their own events
@@ -147,6 +156,7 @@ router.get('/:id', authenticateToken, async (req, res) => {
 // Create event (Admin/Faculty)
 router.post('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
   try {
+    const activeTerm = await assertActiveTermWrite(req);
     const eventData = req.body;
 
     const eventDate = eventData.eventDate || eventData.event_date;
@@ -165,8 +175,8 @@ router.post('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
       : 0;
 
     const insertSql = `
-      INSERT INTO events (name, type, description, event_date, start_time, end_time, location, penalty_hours, deduction_hours, is_mandatory, is_multi_session, allow_half_credit, created_by)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+      INSERT INTO events (name, type, description, event_date, start_time, end_time, location, penalty_hours, deduction_hours, is_mandatory, is_multi_session, allow_half_credit, created_by, term_id)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
       RETURNING *
     `;
 
@@ -183,7 +193,8 @@ router.post('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
       isMandatory,
       isMultiSession,
       allowHalfCredit,
-      req.user.id || null
+      req.user.id || null,
+      activeTerm.id
     ]);
 
     const created = mapEvent(result.rows[0]);
@@ -204,6 +215,7 @@ router.post('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
 // Update event (Admin/Faculty)
 router.put('/:id', authenticateToken, requireAdminOrFaculty, async (req, res) => {
   try {
+    await assertActiveTermWrite(req);
     const { id } = req.params;
     const eventData = req.body;
 

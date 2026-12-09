@@ -4,6 +4,7 @@ const { authenticateToken, requireAdminOrFaculty } = require('../middleware/auth
 const { paginationSchema } = require('../utils/validation');
 const { logActivity } = require('../utils/activityLogger');
 const { DEFAULT_POLICIES, getSetting } = require('../utils/appSettings');
+const { resolveTerm, assertActiveTermWrite, getTermById } = require('../utils/termContext');
 
 const router = express.Router();
 
@@ -31,10 +32,11 @@ router.get('/', authenticateToken, async (req, res) => {
   try {
     const { page, limit } = paginationSchema.parse(req.query);
     const { status, search, available } = req.query;
+    const { term } = await resolveTerm(req);
 
-    const conditions = ['COALESCE(is_impromptu, false) = false'];
-    const params = [];
-    let paramIdx = 1;
+    const conditions = ['COALESCE(is_impromptu, false) = false', 'term_id = $1'];
+    const params = [term.id];
+    let paramIdx = 2;
 
     if (status) {
       conditions.push(`LOWER(status) = $${paramIdx++}`);
@@ -208,12 +210,13 @@ router.post('/impromptu', authenticateToken, async (req, res) => {
   }
   const allParticipantIds = [req.user.id, ...validExtraIds];
 
+  const activeTerm = await assertActiveTermWrite(req);
   const client = await db.getClient();
   try {
     await client.query('BEGIN');
     const taskRes = await client.query(
-      `INSERT INTO tasks (title, description, location, hours_offered, max_participants, current_participants, task_date, status, is_impromptu, submitted_by, created_by)
-       VALUES ($1, $2, $3, $4, $5, $5, $6, 'in_progress', true, $7, $8)
+      `INSERT INTO tasks (title, description, location, hours_offered, max_participants, current_participants, task_date, status, is_impromptu, submitted_by, created_by, term_id)
+       VALUES ($1, $2, $3, $4, $5, $5, $6, 'in_progress', true, $7, $8, $9)
        RETURNING *`,
       [
         cleanTitle,
@@ -224,6 +227,7 @@ router.post('/impromptu', authenticateToken, async (req, res) => {
         taskDate || null,
         req.user.id,
         resolvedCreatorId,
+        activeTerm.id,
       ]
     );
     const task = taskRes.rows[0];
@@ -231,10 +235,10 @@ router.post('/impromptu', authenticateToken, async (req, res) => {
     let primaryAppId = null;
     for (const pid of allParticipantIds) {
       const appRes = await client.query(
-        `INSERT INTO task_applications (task_id, user_id, status, hours_rendered, supervisor_name)
-         VALUES ($1, $2, 'pending', $3, $4)
+        `INSERT INTO task_applications (task_id, user_id, status, hours_rendered, supervisor_name, term_id)
+         VALUES ($1, $2, 'pending', $3, $4, $5)
          RETURNING id`,
-        [task.id, pid, hours, resolvedSupervisorName]
+        [task.id, pid, hours, resolvedSupervisorName, activeTerm.id]
       );
       if (pid === req.user.id) primaryAppId = appRes.rows[0].id;
     }
@@ -302,6 +306,7 @@ router.get('/:id(\\d+)', authenticateToken, async (req, res) => {
 // Create task (Admin/Faculty only)
 router.post('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
   try {
+    const activeTerm = await assertActiveTermWrite(req);
     const taskData = req.body;
 
     const taskDate = taskData.task_date || taskData.taskDate || null;
@@ -309,8 +314,8 @@ router.post('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
     const endTime = taskData.end_time || taskData.endTime || null;
 
     const insertSql = `
-      INSERT INTO tasks (title, description, location, hours_offered, max_participants, current_participants, task_date, start_time, end_time, status, created_by)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      INSERT INTO tasks (title, description, location, hours_offered, max_participants, current_participants, task_date, start_time, end_time, status, created_by, term_id)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
       RETURNING *
     `;
 
@@ -325,7 +330,8 @@ router.post('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
       startTime ? (startTime.length === 5 ? `${startTime}:00` : startTime) : null,
       endTime ? (endTime.length === 5 ? `${endTime}:00` : endTime) : null,
       (taskData.status || 'open').toString().toLowerCase(),
-      req.user.id
+      req.user.id,
+      activeTerm.id
     ]);
 
     res.status(201).json(mapTask(result.rows[0], req.user.role));
@@ -512,6 +518,7 @@ router.get('/my-applications', authenticateToken, async (req, res) => {
     if ((req.user.role || '').toUpperCase() !== 'STUDENT') {
       return res.status(403).json({ error: 'Students only' });
     }
+    const { term } = await resolveTerm(req);
 
     const result = await db.query(
       `SELECT 
@@ -519,9 +526,9 @@ router.get('/my-applications', authenticateToken, async (req, res) => {
          t.title, t.description, t.hours_offered, t.location, t.task_date, COALESCE(t.is_impromptu, false) AS is_impromptu
        FROM task_applications ta
        LEFT JOIN tasks t ON ta.task_id = t.id
-       WHERE ta.user_id = $1
+       WHERE ta.user_id = $1 AND ta.term_id = $2
        ORDER BY ta.applied_at DESC`,
-      [req.user.id]
+      [req.user.id, term.id]
     );
 
     const list = result.rows.map(a => ({
@@ -549,6 +556,7 @@ router.get('/my-applications', authenticateToken, async (req, res) => {
 // Get applications (Admin/Faculty)
 router.get('/applications', authenticateToken, requireAdminOrFaculty, async (req, res) => {
   try {
+    const { term } = await resolveTerm(req);
     const isAdmin = (req.user.role || '').toUpperCase() === 'ADMIN';
     const result = await db.query(
       `SELECT 
@@ -558,9 +566,9 @@ router.get('/applications', authenticateToken, requireAdminOrFaculty, async (req
        FROM task_applications ta
        JOIN tasks t ON ta.task_id = t.id
        JOIN users u ON ta.user_id = u.id
-       WHERE ${isAdmin ? '(t.created_by = $1 OR COALESCE(t.is_impromptu, false) = true)' : 't.created_by = $1'}
+       WHERE ta.term_id = $2 AND ${isAdmin ? '(t.created_by = $1 OR COALESCE(t.is_impromptu, false) = true)' : 't.created_by = $1'}
        ORDER BY ta.applied_at DESC`,
-      [req.user.id]
+      [req.user.id, term.id]
     );
 
     const list = result.rows.map(a => ({
@@ -589,18 +597,22 @@ router.get('/applications', authenticateToken, requireAdminOrFaculty, async (req
 // Apply for a task (Student)
 router.post('/:taskId/apply', authenticateToken, async (req, res) => {
   try {
+    const activeTerm = await assertActiveTermWrite(req);
     if ((req.user.role || '').toUpperCase() !== 'STUDENT') {
       return res.status(403).json({ error: 'Students only' });
     }
 
     const taskId = Number(req.params.taskId);
     const taskRes = await db.query(
-      `SELECT id, status, max_participants, current_participants FROM tasks WHERE id = $1`,
+      `SELECT id, status, max_participants, current_participants, term_id FROM tasks WHERE id = $1`,
       [taskId]
     );
     const task = taskRes.rows[0];
 
     if (!task) return res.status(404).json({ error: 'Task not found' });
+    if (task.term_id && task.term_id !== activeTerm.id) {
+      return res.status(403).json({ error: 'Cannot apply to tasks from an archived term' });
+    }
     if ((task.status || '').toLowerCase() !== 'open') {
       return res.status(400).json({ error: 'Task is not open for applications' });
     }
@@ -627,10 +639,10 @@ router.post('/:taskId/apply', authenticateToken, async (req, res) => {
     }
 
     const insertRes = await db.query(
-      `INSERT INTO task_applications (task_id, user_id, status)
-       VALUES ($1, $2, 'pending')
+      `INSERT INTO task_applications (task_id, user_id, status, term_id)
+       VALUES ($1, $2, 'pending', $3)
        RETURNING id`,
-      [taskId, req.user.id]
+      [taskId, req.user.id, task.term_id || activeTerm.id]
     );
 
     res.status(201).json({ id: insertRes.rows[0].id });
@@ -668,6 +680,7 @@ router.delete('/applications/:applicationId', authenticateToken, async (req, res
 router.put('/applications/:applicationId', authenticateToken, requireAdminOrFaculty, async (req, res) => {
   const client = await db.getClient();
   try {
+    const activeTerm = await assertActiveTermWrite(req);
     const appId = Number(req.params.applicationId);
     const { status, hoursRendered, remarks } = req.body || {};
     const newStatus = (status || '').toLowerCase();
@@ -678,7 +691,7 @@ router.put('/applications/:applicationId', authenticateToken, requireAdminOrFacu
 
     const subRes = await client.query(
       `SELECT 
-         ta.id, ta.status, ta.user_id, ta.task_id, ta.hours_rendered,
+         ta.id, ta.status, ta.user_id, ta.task_id, ta.hours_rendered, ta.term_id,
          t.created_by, t.hours_offered, t.max_participants, t.current_participants, t.status AS task_status,
          COALESCE(t.is_impromptu, false) AS is_impromptu
        FROM task_applications ta
@@ -689,6 +702,12 @@ router.put('/applications/:applicationId', authenticateToken, requireAdminOrFacu
     const submission = subRes.rows[0];
 
     if (!submission) return res.status(404).json({ error: 'Application not found' });
+    if (submission.term_id) {
+      const subTerm = await getTermById(submission.term_id);
+      if (subTerm && !subTerm.is_active) {
+        return res.status(403).json({ error: 'Cannot modify applications in an archived term' });
+      }
+    }
     const isAdmin = (req.user.role || '').toUpperCase() === 'ADMIN';
     if (submission.created_by !== req.user.id && !(isAdmin && submission.is_impromptu)) {
       return res.status(403).json({ error: 'Access denied' });
@@ -734,9 +753,9 @@ router.put('/applications/:applicationId', authenticateToken, requireAdminOrFacu
         );
       }
       await client.query(
-        `INSERT INTO service_hours (user_id, hours, type, source_id, source_type, description, recorded_by)
-         VALUES ($1, $2, 'task', $3, 'task', $4, $5)`,
-        [submission.user_id, hours, submission.task_id, remarks || 'Task completed', req.user.id]
+        `INSERT INTO service_hours (user_id, hours, type, source_id, source_type, description, recorded_by, term_id)
+         VALUES ($1, $2, 'task', $3, 'task', $4, $5, $6)`,
+        [submission.user_id, hours, submission.task_id, remarks || 'Task completed', req.user.id, submission.term_id || activeTerm.id]
       );
     }
 

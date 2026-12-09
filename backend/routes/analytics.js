@@ -3,6 +3,7 @@ const db = require('../config/database');
 const { authenticateToken, requireAdminOrFaculty } = require('../middleware/auth');
 const { dateRangeSchema } = require('../utils/validation');
 const { computeEventPenaltyDelta } = require('../utils/eventPenalty');
+const { resolveTerm } = require('../utils/termContext');
 
 const router = express.Router();
 
@@ -10,23 +11,25 @@ const router = express.Router();
 router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, res) => {
   try {
     dateRangeSchema.parse(req.query);
+    const { term } = await resolveTerm(req);
+    const termId = term.id;
 
     // 1. Fetch events and their attendance records
     const [eventsRes, attendanceRes, renderedRes, penaltyRes, studentCountRes, topAbsencesRes] = await Promise.all([
-      db.query(`SELECT id, name, type, event_date, penalty_hours, deduction_hours, COALESCE(is_mandatory, true) AS is_mandatory, COALESCE(is_multi_session, true) AS is_multi_session, COALESCE(allow_half_credit, false) AS allow_half_credit FROM events ORDER BY event_date DESC`),
-      db.query(`SELECT event_id, user_id, status, am_in, am_out, pm_in, pm_out FROM attendance`),
-      db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE LOWER(type) = 'task'`),
-      db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE LOWER(type) = 'penalty'`),
+      db.query(`SELECT id, name, type, event_date, penalty_hours, deduction_hours, COALESCE(is_mandatory, true) AS is_mandatory, COALESCE(is_multi_session, true) AS is_multi_session, COALESCE(allow_half_credit, false) AS allow_half_credit FROM events WHERE term_id = $1 ORDER BY event_date DESC`, [termId]),
+      db.query(`SELECT event_id, user_id, status, am_in, am_out, pm_in, pm_out FROM attendance WHERE term_id = $1`, [termId]),
+      db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE term_id = $1 AND LOWER(type) = 'task'`, [termId]),
+      db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE term_id = $1 AND LOWER(type) = 'penalty'`, [termId]),
       db.query(`SELECT COUNT(*)::int AS count FROM users WHERE LOWER(role) = 'student'`),
       db.query(`
         SELECT a.event_id, COUNT(*)::int AS absent_count, e.name, e.type, e.event_date
         FROM attendance a
         LEFT JOIN events e ON a.event_id = e.id
-        WHERE LOWER(a.status) = 'absent'
+        WHERE a.term_id = $1 AND LOWER(a.status) = 'absent'
         GROUP BY a.event_id, e.name, e.type, e.event_date
         ORDER BY absent_count DESC
         LIMIT 5
-      `)
+      `, [termId])
     ]);
 
     const events = eventsRes.rows;
@@ -74,8 +77,8 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
         SELECT COUNT(*)::int AS count
         FROM attendance a
         JOIN users u ON a.user_id = u.id
-        WHERE LOWER(a.status) = 'present' AND LOWER(u.role) = 'student'
-      `);
+        WHERE a.term_id = $1 AND LOWER(a.status) = 'present' AND LOWER(u.role) = 'student'
+      `, [termId]);
       presentCountAll = presentRes.rows[0]?.count || 0;
     }
 
@@ -90,8 +93,8 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
         SELECT COUNT(DISTINCT a.user_id)::int AS count
         FROM attendance a
         JOIN users u ON a.user_id = u.id
-        WHERE LOWER(a.status) = 'present' AND LOWER(u.role) = 'student'
-      `);
+        WHERE a.term_id = $1 AND LOWER(a.status) = 'present' AND LOWER(u.role) = 'student'
+      `, [termId]);
       engagementRate = Math.round(((engagedRes.rows[0]?.count || 0) / studentCount) * 100);
     }
 
@@ -114,8 +117,8 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
     const tasksRes = await db.query(`
       SELECT id, max_participants, current_participants 
       FROM tasks 
-      WHERE max_participants IS NOT NULL
-    `);
+      WHERE term_id = $1 AND max_participants IS NOT NULL
+    `, [termId]);
     const tasksInPeriod = tasksRes.rows;
     const denominator = tasksInPeriod.length;
     const fulfilled = tasksInPeriod.reduce((acc, t) => {
@@ -173,7 +176,7 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
     const attendanceTrends = Array.from(attendanceTrendsMap.values()).sort((a, b) => a.date - b.date);
 
     // Service hours trends
-    const serviceHoursRes = await db.query(`SELECT recorded_at, hours, type FROM service_hours`);
+    const serviceHoursRes = await db.query(`SELECT recorded_at, hours, type FROM service_hours WHERE term_id = $1`, [termId]);
     const shTrendsMap = new Map();
     for (const row of serviceHoursRes.rows) {
       const key = (row.recorded_at ? new Date(row.recorded_at) : new Date()).toISOString().slice(0, 10);
@@ -223,10 +226,11 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
         COUNT(CASE WHEN LOWER(ta.status) = 'completed' THEN 1 END)::int AS completed_count
       FROM tasks t
       LEFT JOIN task_applications ta ON t.id = ta.task_id
+      WHERE t.term_id = $1
       GROUP BY t.id, t.title, t.hours_offered
       ORDER BY application_count DESC
       LIMIT 5
-    `);
+    `, [termId]);
 
     const topTasks = topTasksQuery.rows.map(t => {
       const apps = t.application_count || 0;

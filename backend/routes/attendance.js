@@ -9,6 +9,7 @@ const { calculateStudentStats } = require('../utils/studentStats');
 const { logActivity } = require('../utils/activityLogger');
 const { DEFAULT_POLICIES, getSetting } = require('../utils/appSettings');
 const { buildAttendanceSheetDocx } = require('../utils/docxAttendanceSheet');
+const { resolveTerm, assertActiveTermWrite, getTermById } = require('../utils/termContext');
 
 const router = express.Router();
 const upload = multer({ dest: 'uploads/csv/' });
@@ -41,10 +42,11 @@ router.get('/', authenticateToken, async (req, res) => {
     await ensureSessionColumns();
     const { page, limit } = paginationSchema.parse(req.query);
     const { eventId, studentId, status, all } = req.query;
+    const { term } = await resolveTerm(req);
 
-    const conditions = [];
-    const params = [];
-    let paramIdx = 1;
+    const conditions = ['term_id = $1'];
+    const params = [term.id];
+    let paramIdx = 2;
 
     if (eventId) {
       conditions.push(`event_id = $${paramIdx++}`);
@@ -134,14 +136,15 @@ router.post('/test', authenticateToken, async (req, res) => {
 // Get approved task service hours per student (for Remaining Hours calculation)
 router.get('/rendered-hours', authenticateToken, async (req, res) => {
   try {
+    const { term } = await resolveTerm(req);
     const role = (req.user?.role || '').toString().toUpperCase();
     if (role === 'STUDENT') {
       const result = await db.query(
         `SELECT COALESCE(SUM(sh.hours), 0)::int AS total
          FROM service_hours sh
          JOIN tasks t ON sh.source_id = t.id
-         WHERE sh.user_id = $1 AND LOWER(sh.type) = 'task' AND LOWER(sh.source_type) = 'task'`,
-        [req.user.id]
+         WHERE sh.user_id = $1 AND sh.term_id = $2 AND LOWER(sh.type) = 'task' AND LOWER(sh.source_type) = 'task'`,
+        [req.user.id, term.id]
       );
       return res.json({ [req.user.id]: result.rows[0]?.total || 0 });
     }
@@ -150,8 +153,9 @@ router.get('/rendered-hours', authenticateToken, async (req, res) => {
       `SELECT sh.user_id, COALESCE(SUM(sh.hours), 0)::int AS total
        FROM service_hours sh
        JOIN tasks t ON sh.source_id = t.id
-       WHERE LOWER(sh.type) = 'task' AND LOWER(sh.source_type) = 'task'
-       GROUP BY sh.user_id`
+       WHERE sh.term_id = $1 AND LOWER(sh.type) = 'task' AND LOWER(sh.source_type) = 'task'
+       GROUP BY sh.user_id`,
+      [term.id]
     );
     const map = {};
     for (const row of result.rows) {
@@ -167,6 +171,7 @@ router.get('/rendered-hours', authenticateToken, async (req, res) => {
 // Create/update attendance record
 router.post('/', authenticateToken, async (req, res) => {
   try {
+    const activeTerm = await assertActiveTermWrite(req);
     await ensureSessionColumns();
     const { eventId, studentId, userId, status, am_in, am_out, pm_in, pm_out } = req.body || {};
     const event_id = Number(eventId);
@@ -176,10 +181,16 @@ router.post('/', authenticateToken, async (req, res) => {
       return res.status(400).json({ error: 'Missing eventId or userId' });
     }
 
-    const evRes = await db.query('SELECT name, type, event_date, is_multi_session FROM events WHERE id = $1', [event_id]);
+    const evRes = await db.query('SELECT name, type, event_date, is_multi_session, term_id FROM events WHERE id = $1', [event_id]);
     const ev = evRes.rows[0];
     if (!ev) {
       return res.status(404).json({ error: 'Event not found' });
+    }
+    if (ev.term_id) {
+      const evTerm = await getTermById(ev.term_id);
+      if (evTerm && !evTerm.is_active) {
+        return res.status(403).json({ error: 'Cannot modify attendance for an archived term' });
+      }
     }
     const policies = await getSetting('app_policies', DEFAULT_POLICIES);
     if (policies.lock_past_attendance && (req.user?.role || '').toUpperCase() !== 'ADMIN') {
@@ -215,8 +226,8 @@ router.post('/', authenticateToken, async (req, res) => {
     }
 
     const upsertSql = `
-      INSERT INTO attendance (user_id, event_id, status, am_in, am_out, pm_in, pm_out, recorded_by)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      INSERT INTO attendance (user_id, event_id, status, am_in, am_out, pm_in, pm_out, recorded_by, term_id)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
       ON CONFLICT (user_id, event_id)
       DO UPDATE SET
         status = EXCLUDED.status,
@@ -237,7 +248,8 @@ router.post('/', authenticateToken, async (req, res) => {
       finalAmOut,
       finalPmIn,
       finalPmOut,
-      req.user?.id || null
+      req.user?.id || null,
+      ev.term_id || activeTerm.id
     ]);
     const record = result.rows[0];
 
@@ -267,6 +279,7 @@ router.post('/', authenticateToken, async (req, res) => {
 // Import attendance from CSV (Admin only)
 router.post('/import', authenticateToken, requireAdmin, upload.single('csvFile'), async (req, res) => {
   try {
+    const activeTerm = await assertActiveTermWrite(req);
     if (!req.file) {
       return res.status(400).json({ error: 'CSV file is required' });
     }
@@ -312,13 +325,13 @@ router.post('/import', authenticateToken, requireAdmin, upload.single('csvFile')
 
       try {
         const upsertSql = `
-          INSERT INTO attendance (user_id, event_id, status, recorded_by)
-          VALUES ($1, $2, $3, $4)
+          INSERT INTO attendance (user_id, event_id, status, recorded_by, term_id)
+          VALUES ($1, $2, $3, $4, $5)
           ON CONFLICT (user_id, event_id)
           DO UPDATE SET status = EXCLUDED.status, recorded_by = EXCLUDED.recorded_by, recorded_at = CURRENT_TIMESTAMP
           RETURNING *
         `;
-        const recResult = await db.query(upsertSql, [student.id, Number(eventId), normalizedStatus, req.user.id]);
+        const recResult = await db.query(upsertSql, [student.id, Number(eventId), normalizedStatus, req.user.id, activeTerm.id]);
         results.push(recResult.rows[0]);
 
         if (normalizedStatus === 'absent') {
@@ -539,6 +552,7 @@ router.get('/export/:eventId', authenticateToken, requireAdminOrFaculty, async (
 router.get('/bulk', authenticateToken, requireAdminOrFaculty, async (req, res) => {
   try {
     const { eventIds, eventType, section } = req.query || {};
+    const { term } = await resolveTerm(req);
 
     const studentConds = ["LOWER(role) = 'student'"];
     const studentParams = [];
@@ -561,9 +575,9 @@ router.get('/bulk', authenticateToken, requireAdminOrFaculty, async (req, res) =
       .map(x => Number(x.trim()))
       .filter(x => Number.isFinite(x) && x > 0);
 
-    const eventConds = [];
-    const eventParams = [];
-    let epIdx = 1;
+    const eventConds = ['term_id = $1'];
+    const eventParams = [term.id];
+    let epIdx = 2;
 
     if (ids.length > 0) {
       eventConds.push(`id = ANY($${epIdx++})`);
