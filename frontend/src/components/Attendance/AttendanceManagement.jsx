@@ -952,7 +952,7 @@ const AttendanceManagement = () => {
               <span className="text-muted-foreground tabular-nums">· {students.length}</span>
             </div>
           </td>
-          <td colSpan={totalEventCols} className="bg-card px-3 py-2" />
+          {totalEventCols > 0 && <td colSpan={totalEventCols} className="bg-card px-3 py-2" />}
           <td className="sticky right-0 bg-card w-[184px] min-w-[184px] z-20 border-l border-border/60" />
         </tr>
         {!isCollapsed && students.map((student) => renderStudentRow(student, isMatrix))}
@@ -1121,7 +1121,7 @@ const AttendanceManagement = () => {
                       <td className="sticky left-0 bg-muted pl-4 pr-3 py-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-foreground z-30 border-r border-border/60">
                         Year Level {currentSectionItem.year} <span className="text-muted-foreground font-normal">({currentSectionItem.students.length})</span>
                       </td>
-                      <td colSpan={totalEventCols} className="bg-muted px-3 py-2" />
+                      {totalEventCols > 0 && <td colSpan={totalEventCols} className="bg-muted px-3 py-2" />}
                       <td className="sticky right-0 bg-muted w-[184px] min-w-[184px] z-30 border-l border-border/60" />
                     </tr>
                     {renderSectionGroup(
@@ -1140,7 +1140,7 @@ const AttendanceManagement = () => {
                       <td className="sticky left-0 bg-muted pl-4 pr-3 py-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-foreground z-30 border-r border-border/60">
                         Year Level {year} <span className="text-muted-foreground font-normal">({total})</span>
                       </td>
-                      <td colSpan={totalEventCols} className="bg-muted px-3 py-2" />
+                      {totalEventCols > 0 && <td colSpan={totalEventCols} className="bg-muted px-3 py-2" />}
                       <td className="sticky right-0 bg-muted w-[184px] min-w-[184px] z-30 border-l border-border/60" />
                     </tr>
                     {sections.map(({ section, students }) =>
