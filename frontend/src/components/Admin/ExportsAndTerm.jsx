@@ -19,7 +19,7 @@ import { Label } from '@/components/ui/label';
 import { useTerm } from '../../context/TermContext.jsx';
 
 const ExportsAndTerm = ({ onNavigate }) => {
-  const { selectTerm, refreshTerms, selectedTerm, resetToActiveTerm, isArchivedView } = useTerm();
+  const { currentTerm, archivedTerms, selectTerm, refreshTerms, selectedTerm, resetToActiveTerm, isArchivedView } = useTerm();
   const [termsData, setTermsData] = useState({ current: {}, archived: [] });
   const [rolloverForm, setRolloverForm] = useState({
     year: '',
@@ -34,6 +34,7 @@ const ExportsAndTerm = ({ onNavigate }) => {
   const [termError, setTermError] = useState('');
   const [termSuccess, setTermSuccess] = useState('');
   const [exportingKey, setExportingKey] = useState('');
+  const [exportError, setExportError] = useState('');
 
   const cardClass =
     'rounded-2xl border border-border/60 bg-card p-5 sm:p-6 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.03)] dark:shadow-none space-y-5';
@@ -48,18 +49,28 @@ const ExportsAndTerm = ({ onNavigate }) => {
           });
         }
       })
-      .catch((err) => console.error('Failed to fetch terms:', err));
-  }, []);
+      .catch((err) => {
+        console.error('Failed to fetch terms:', err);
+        if (currentTerm?.year) {
+          setTermsData({ current: currentTerm, archived: archivedTerms || [] });
+        }
+      });
+  }, [currentTerm, archivedTerms]);
 
   const handleExport = async (dataset, format) => {
     const key = `${dataset}-${format}`;
     setExportingKey(key);
+    setExportError('');
     try {
       const res = await axios.get(`/api/admin/export/${dataset}`, {
-        params: { format },
+        params: {
+          format,
+          ...(selectedTerm?.id ? { term_id: selectedTerm.id } : {}),
+        },
         responseType: 'blob',
       });
-      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const mimeType = format === 'json' ? 'application/json' : 'text/csv;charset=utf-8';
+      const url = window.URL.createObjectURL(new Blob([res.data], { type: mimeType }));
       const link = document.createElement('a');
       link.href = url;
       const stamp = new Date().toISOString().slice(0, 10);
@@ -70,6 +81,17 @@ const ExportsAndTerm = ({ onNavigate }) => {
       window.URL.revokeObjectURL(url);
     } catch (err) {
       console.error('Export failed:', err);
+      let msg = 'Failed to export dataset.';
+      if (err?.response?.data instanceof Blob) {
+        try {
+          const text = await err.response.data.text();
+          const parsed = JSON.parse(text);
+          if (parsed?.error) msg = parsed.error;
+        } catch {}
+      } else if (err?.response?.data?.error) {
+        msg = err.response.data.error;
+      }
+      setExportError(msg);
     } finally {
       setExportingKey('');
     }
@@ -152,6 +174,9 @@ const ExportsAndTerm = ({ onNavigate }) => {
         <div className="lg:col-span-2">
           <Card className={cardClass}>
             <div className="divide-y divide-border/60">
+              {exportError && (
+                <div className="pb-3 text-xs text-destructive">{exportError}</div>
+              )}
               {[
                 { id: 'users', label: 'Users & Students', desc: 'All accounts, roles, year levels, and sections' },
                 { id: 'events', label: 'Events & FRC', desc: 'Scheduled events, penalties, deductions, and formats' },
@@ -208,7 +233,9 @@ const ExportsAndTerm = ({ onNavigate }) => {
           <p className="text-xs text-muted-foreground mt-3">
             Active term:{' '}
             <span className="font-semibold text-foreground">
-              {termsData.current?.year ? `${termsData.current.year} ${termsData.current.term || ''}`.trim() : 'Not set'}
+              {(termsData.current?.year || currentTerm?.year)
+                ? `${termsData.current?.year || currentTerm?.year} ${(termsData.current?.term ?? currentTerm?.term) || ''}`.trim()
+                : 'Not set'}
             </span>
           </p>
         </div>

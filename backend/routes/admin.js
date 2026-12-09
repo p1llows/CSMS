@@ -16,9 +16,9 @@ function toCsvCell(val) {
   return str;
 }
 
-function rowsToCsv(rows) {
-  if (!rows.length) return '';
-  const headers = Object.keys(rows[0]);
+function rowsToCsv(rows, fallbackHeaders = []) {
+  const headers = rows.length ? Object.keys(rows[0]) : fallbackHeaders;
+  if (!headers.length) return '';
   const lines = [
     headers.map(toCsvCell).join(','),
     ...rows.map((r) => headers.map((h) => toCsvCell(r[h])).join(',')),
@@ -146,7 +146,15 @@ router.get('/export/:dataset', authenticateToken, requireAdmin, async (req, res)
       return res.json(result.rows);
     }
 
-    const csv = rowsToCsv(result.rows);
+    const fallbackHeaders = {
+      users: ['id', 'student_id', 'first_name', 'last_name', 'email', 'role', 'year_level', 'section', 'total_required_hours', 'created_at'],
+      events: ['id', 'name', 'type', 'event_date', 'start_time', 'end_time', 'location', 'penalty_hours', 'deduction_hours', 'is_mandatory', 'is_multi_session', 'allow_half_credit', 'created_at'],
+      attendance: ['id', 'student_id', 'student_name', 'year_level', 'section', 'event_name', 'event_type', 'event_date', 'status', 'am_in', 'am_out', 'pm_in', 'pm_out', 'recorded_at'],
+      service_hours: ['id', 'student_id', 'student_name', 'hours', 'type', 'source_type', 'source_id', 'description', 'recorded_at'],
+      activity_logs: ['id', 'actor_name', 'actor_role', 'action', 'entity_type', 'entity_id', 'details', 'created_at'],
+    };
+
+    const csv = rowsToCsv(result.rows, fallbackHeaders[dataset] || []);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="csms-${dataset}-${stamp}.csv"`);
     return res.send(csv);
