@@ -6,6 +6,7 @@
 
 @layer base {
   :root {
+    color-scheme: light;
     --background: 340 50% 98%;
     --foreground: 0 0% 7%;
 
@@ -38,6 +39,7 @@
   }
 
   .dark {
+    color-scheme: dark;
     --background: 330 20% 7%;
     --foreground: 0 0% 96%;
 
