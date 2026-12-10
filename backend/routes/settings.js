@@ -6,6 +6,7 @@ const { authenticateToken, requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLogger');
 const { DEFAULT_POLICIES, DEFAULT_ANNOUNCEMENT, getSetting, setSetting } = require('../utils/appSettings');
 const { getActiveTerm, getAllTermsWithSummary } = require('../utils/termContext');
+const { issueOtpForUser, verifyOtpForEmail } = require('../utils/passwordResetOtp');
 
 const router = express.Router();
 
@@ -35,6 +36,7 @@ const updateMeSchema = z.object({
 const updatePasswordSchema = z.object({
   current: z.string().min(1, 'Current password is required'),
   next: z.string().min(8, 'New password must be at least 8 characters').max(100),
+  otp: z.string().trim().regex(/^\d{6}$/, 'Verification code must be 6 digits'),
 });
 
 const academicYearSchema = z.object({
@@ -91,6 +93,33 @@ router.put('/me', authenticateToken, async (req, res) => {
   }
 });
 
+// POST /api/me/password/send-otp
+router.post('/me/password/send-otp', authenticateToken, async (req, res) => {
+  try {
+    const userRes = await db.query(
+      'SELECT id, email, first_name FROM users WHERE id = $1',
+      [req.user.id]
+    );
+    const user = userRes.rows[0];
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const { expiresInMinutes } = await issueOtpForUser(user);
+    res.json({
+      message: 'A 6-digit verification code has been sent to your email.',
+      email: user.email,
+      expiresInMinutes,
+    });
+  } catch (error) {
+    console.error('Send password change OTP error:', error);
+    res.status(error.statusCode || 500).json({
+      error: error.message || 'Failed to send verification code',
+      ...(error.retryAfter ? { retryAfter: error.retryAfter } : {}),
+    });
+  }
+});
+
 // PUT /api/me/password
 router.put('/me/password', authenticateToken, async (req, res) => {
   try {
@@ -99,8 +128,8 @@ router.put('/me/password', authenticateToken, async (req, res) => {
       return res.status(400).json({ error: parsed.error.errors[0]?.message || 'Invalid password data' });
     }
 
-    const { current, next } = parsed.data;
-    const userRes = await db.query('SELECT password_hash FROM users WHERE id = $1', [req.user.id]);
+    const { current, next, otp } = parsed.data;
+    const userRes = await db.query('SELECT email, password_hash FROM users WHERE id = $1', [req.user.id]);
     const row = userRes.rows[0];
     if (!row) {
       return res.status(404).json({ error: 'User not found' });
@@ -111,7 +140,12 @@ router.put('/me/password', authenticateToken, async (req, res) => {
       return res.status(400).json({ error: 'Current password is incorrect' });
     }
 
-    const nextHash = await bcrypt.hash(next, 10);
+    const otpResult = await verifyOtpForEmail(row.email, otp, { consume: true });
+    if (!otpResult.ok) {
+      return res.status(otpResult.status).json({ error: otpResult.error });
+    }
+
+    const nextHash = await bcrypt.hash(next, 12);
     await db.query(
       'UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
       [nextHash, req.user.id]

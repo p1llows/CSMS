@@ -1,10 +1,15 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const { z } = require('zod');
 const db = require('../config/database');
 const { loginSchema, userCreateSchema } = require('../utils/validation');
 const { authenticateToken } = require('../middleware/auth');
 const { getAdvisedSections } = require('../utils/adviserSections');
+const {
+  verifyOtpForEmail,
+  issueOtpForUser,
+} = require('../utils/passwordResetOtp');
 
 const router = express.Router();
 
@@ -143,6 +148,106 @@ router.get('/me', authenticateToken, (req, res) => {
 // Profile alias for frontend compatibility
 router.get('/profile', authenticateToken, (req, res) => {
   res.json(req.user);
+});
+
+const sendOtpSchema = z.object({
+  email: z.string().trim().email('Please enter a valid email address'),
+});
+
+const verifyOtpSchema = z.object({
+  email: z.string().trim().email('Please enter a valid email address'),
+  otp: z.string().trim().regex(/^\d{6}$/, 'Verification code must be 6 digits'),
+});
+
+const resetPasswordWithOtpSchema = z.object({
+  email: z.string().trim().email('Please enter a valid email address'),
+  otp: z.string().trim().regex(/^\d{6}$/, 'Verification code must be 6 digits'),
+  newPassword: z.string().min(8, 'Password must be at least 8 characters').max(100),
+});
+
+// Send OTP for password reset
+router.post('/forgot-password/send-otp', async (req, res) => {
+  try {
+    const parsed = sendOtpSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || 'Invalid email address' });
+    }
+
+    const email = parsed.data.email;
+
+    const userRes = await db.query(
+      'SELECT id, email, first_name FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1',
+      [email]
+    );
+    const user = userRes.rows[0];
+
+    // Do not reveal whether the email is registered
+    if (!user) {
+      return res.json({
+        message: 'If an account exists for that email, a 6-digit verification code has been sent.',
+      });
+    }
+
+    const { expiresInMinutes } = await issueOtpForUser(user);
+
+    res.json({
+      message: 'If an account exists for that email, a 6-digit verification code has been sent.',
+      expiresInMinutes,
+    });
+  } catch (error) {
+    console.error('Send OTP error:', error);
+    res.status(error.statusCode || 500).json({
+      error: error.message || 'Failed to send verification code',
+      ...(error.retryAfter ? { retryAfter: error.retryAfter } : {}),
+    });
+  }
+});
+
+// Verify OTP before resetting password
+router.post('/forgot-password/verify-otp', async (req, res) => {
+  try {
+    const parsed = verifyOtpSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || 'Invalid verification code' });
+    }
+
+    const result = await verifyOtpForEmail(parsed.data.email, parsed.data.otp, { consume: false });
+    if (!result.ok) {
+      return res.status(result.status).json({ error: result.error });
+    }
+
+    res.json({ valid: true, message: 'Verification code confirmed' });
+  } catch (error) {
+    console.error('Verify OTP error:', error);
+    res.status(500).json({ error: 'Failed to verify code' });
+  }
+});
+
+// Reset password using verified OTP
+router.post('/forgot-password/reset', async (req, res) => {
+  try {
+    const parsed = resetPasswordWithOtpSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || 'Invalid reset request' });
+    }
+
+    const { email, otp, newPassword } = parsed.data;
+    const result = await verifyOtpForEmail(email, otp, { consume: true });
+    if (!result.ok) {
+      return res.status(result.status).json({ error: result.error });
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    await db.query(
+      'UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+      [passwordHash, result.userId]
+    );
+
+    res.json({ message: 'Password updated successfully. You can now sign in.' });
+  } catch (error) {
+    console.error('Reset password error:', error);
+    res.status(500).json({ error: 'Failed to reset password' });
+  }
 });
 
 module.exports = router;

@@ -53,6 +53,16 @@ const authLoginLimiter = rateLimit({
 });
 app.use('/api/auth/login', authLoginLimiter);
 
+const otpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: IS_PROD ? 10 : 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many OTP requests. Please try again later.' },
+  validate: { xForwardedForHeader: false },
+});
+app.use('/api/auth/forgot-password', otpLimiter);
+
 // Body parsing middleware
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
