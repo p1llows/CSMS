@@ -49,6 +49,16 @@ npm install
 npm run dev      # Starts Vite dev server on port 3000
 ```
 
+### 4. Password Reset OTP (SMTP & Local Dev Fallback)
+
+The **Forgot password?** flow sends a 6-digit OTP via SMTP when `SMTP_HOST`, `SMTP_USER`, and `SMTP_PASS` are configured in `backend/.env` (see `backend/.env.example`).
+
+When testing locally without SMTP configured (`NODE_ENV !== 'production'`), the OTP is written to the backend console and `backend/logs/otp-dev.log`. You can grab the latest code from PowerShell with:
+
+```powershell
+Get-Content backend\logs\otp-dev.log -Tail 5
+```
+
 ## Default Login Credentials
 
 After running migrations and seeding:
