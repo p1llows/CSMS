@@ -1,6 +1,6 @@
 import axios from 'axios';
-import { Eye, EyeOff, ArrowRight, Mail, Lock, CalendarCheck, CalendarDays, Briefcase, Copy, Check } from 'lucide-react';
-import React, { useState, useEffect } from 'react';
+import { Eye, EyeOff, ArrowRight, ArrowLeft, Mail, Lock, CalendarCheck, CalendarDays, Briefcase, Copy, Check, KeyRound, ShieldCheck } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -24,6 +24,168 @@ const Login = () => {
   const [contactForm, setContactForm] = useState({ email: '', topic: 'Account Access', message: '' });
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [announcement, setAnnouncement] = useState(null);
+
+  // Forgot Password OTP state
+  const [showForgot, setShowForgot] = useState(false);
+  const [resetStep, setResetStep] = useState('email'); // 'email' | 'otp' | 'password' | 'success'
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetOtp, setResetOtp] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [resetLoading, setResetLoading] = useState(false);
+  const [resetError, setResetError] = useState('');
+  const [resetInfo, setResetInfo] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const otpInputRefs = useRef([]);
+
+  useEffect(() => {
+    if (resetStep === 'otp') {
+      const id = setTimeout(() => otpInputRefs.current[0]?.focus(), 50);
+      return () => clearTimeout(id);
+    }
+    return undefined;
+  }, [resetStep]);
+
+  const handleOtpDigitChange = (index, rawValue) => {
+    const digits = rawValue.replace(/\D/g, '');
+    if (!digits) {
+      const chars = resetOtp.padEnd(6, ' ').split('');
+      chars[index] = ' ';
+      setResetOtp(chars.join('').replace(/\s+$/, '').replace(/ /g, ''));
+      return;
+    }
+
+    // Handle multi-digit paste or fast typing
+    if (digits.length > 1) {
+      const next = (resetOtp.slice(0, index) + digits).slice(0, 6);
+      setResetOtp(next);
+      const focusIdx = Math.min(next.length, 5);
+      otpInputRefs.current[focusIdx]?.focus();
+      return;
+    }
+
+    const chars = Array.from({ length: 6 }, (_, i) => resetOtp[i] || '');
+    chars[index] = digits;
+    setResetOtp(chars.join(''));
+    if (index < 5) {
+      otpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleOtpKeyDown = (index, e) => {
+    if (e.key === 'Backspace') {
+      e.preventDefault();
+      const chars = Array.from({ length: 6 }, (_, i) => resetOtp[i] || '');
+      if (chars[index]) {
+        chars[index] = '';
+        setResetOtp(chars.join(''));
+      } else if (index > 0) {
+        chars[index - 1] = '';
+        setResetOtp(chars.join(''));
+        otpInputRefs.current[index - 1]?.focus();
+      }
+    } else if (e.key === 'ArrowLeft' && index > 0) {
+      e.preventDefault();
+      otpInputRefs.current[index - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && index < 5) {
+      e.preventDefault();
+      otpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleOtpPaste = (e) => {
+    const pasted = e.clipboardData?.getData('text')?.replace(/\D/g, '').slice(0, 6);
+    if (!pasted) return;
+    e.preventDefault();
+    setResetOtp(pasted);
+    const focusIdx = Math.min(pasted.length, 5);
+    otpInputRefs.current[focusIdx]?.focus();
+  };
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return undefined;
+    const timer = setTimeout(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
+
+  const openForgotDialog = () => {
+    setResetStep('email');
+    setResetEmail(formData.email || '');
+    setResetOtp('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setShowNewPassword(false);
+    setResetError('');
+    setResetInfo('');
+    setResendCooldown(0);
+    setShowForgot(true);
+  };
+
+  const handleSendOtp = async (e) => {
+    if (e) e.preventDefault();
+    setResetLoading(true);
+    setResetError('');
+    setResetInfo('');
+    try {
+      const res = await axios.post('/api/auth/forgot-password/send-otp', {
+        email: resetEmail.trim(),
+      });
+      setResetInfo(res.data?.message || 'Verification code sent.');
+      setResendCooldown(60);
+      setResetStep('otp');
+    } catch (err) {
+      const retryAfter = err?.response?.data?.retryAfter;
+      if (retryAfter) setResendCooldown(Number(retryAfter));
+      setResetError(err?.response?.data?.error || 'Failed to send verification code');
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    setResetLoading(true);
+    setResetError('');
+    try {
+      await axios.post('/api/auth/forgot-password/verify-otp', {
+        email: resetEmail.trim(),
+        otp: resetOtp.trim(),
+      });
+      setResetStep('password');
+    } catch (err) {
+      setResetError(err?.response?.data?.error || 'Invalid verification code');
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
+  const handleResetPassword = async (e) => {
+    e.preventDefault();
+    setResetError('');
+    if (newPassword.length < 8) {
+      setResetError('Password must be at least 8 characters');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setResetError('Passwords do not match');
+      return;
+    }
+    setResetLoading(true);
+    try {
+      await axios.post('/api/auth/forgot-password/reset', {
+        email: resetEmail.trim(),
+        otp: resetOtp.trim(),
+        newPassword,
+      });
+      setFormData((prev) => ({ ...prev, email: resetEmail.trim(), password: '' }));
+      setResetStep('success');
+    } catch (err) {
+      setResetError(err?.response?.data?.error || 'Failed to reset password');
+    } finally {
+      setResetLoading(false);
+    }
+  };
 
   useEffect(() => {
     axios.get('/api/settings/announcement')
@@ -260,7 +422,7 @@ const Login = () => {
                   <button
                     type="button"
                     className="text-xs font-medium text-primary hover:underline"
-                    onClick={() => setShowContact(true)}
+                    onClick={openForgotDialog}
                   >
                     Forgot password?
                   </button>
@@ -339,6 +501,331 @@ const Login = () => {
             </p>
           </form>
         </div>
+
+        <Dialog open={showForgot} onOpenChange={setShowForgot}>
+          <DialogContent className="sm:max-w-[520px] rounded-2xl p-7 sm:p-8 gap-6">
+            <DialogHeader className="space-y-4">
+              <div className="flex items-start gap-4">
+                <div
+                  className={`h-12 w-12 rounded-xl flex items-center justify-center shrink-0 ${
+                    resetStep === 'success'
+                      ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                      : 'bg-[#E91E63]/10 text-[#E91E63]'
+                  }`}
+                >
+                  {resetStep === 'success' ? (
+                    <ShieldCheck className="w-6 h-6" />
+                  ) : resetStep === 'otp' ? (
+                    <Mail className="w-6 h-6" />
+                  ) : resetStep === 'password' ? (
+                    <Lock className="w-6 h-6" />
+                  ) : (
+                    <KeyRound className="w-6 h-6" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <DialogTitle className="text-xl font-semibold tracking-tight">
+                    {resetStep === 'email' && 'Reset your password'}
+                    {resetStep === 'otp' && 'Check your email'}
+                    {resetStep === 'password' && 'Create new password'}
+                    {resetStep === 'success' && 'Password updated'}
+                  </DialogTitle>
+                  <DialogDescription className="text-sm mt-1">
+                    {resetStep === 'email' && 'We will send a 6-digit verification code to your school email.'}
+                    {resetStep === 'otp' && (
+                      <>
+                        Enter the 6-digit code sent to{' '}
+                        <span className="font-medium text-foreground">{resetEmail}</span>.
+                      </>
+                    )}
+                    {resetStep === 'password' && 'Set a strong password of at least 8 characters.'}
+                    {resetStep === 'success' && 'Your password has been updated. You can now sign in.'}
+                  </DialogDescription>
+                </div>
+              </div>
+
+              {resetStep !== 'success' && (
+                <div className="grid grid-cols-3 gap-2.5 pt-1" aria-label="Reset progress">
+                  {[
+                    { id: 'email', label: '1. Email' },
+                    { id: 'otp', label: '2. Verify' },
+                    { id: 'password', label: '3. Password' },
+                  ].map((s, idx) => {
+                    const currentIdx = ['email', 'otp', 'password'].indexOf(resetStep);
+                    const isDone = idx < currentIdx;
+                    const isActive = idx === currentIdx;
+                    return (
+                      <div key={s.id} className="space-y-1.5">
+                        <div
+                          className={`h-1.5 rounded-full transition-colors ${
+                            isActive
+                              ? 'bg-[#E91E63]'
+                              : isDone
+                              ? 'bg-[#E91E63]/50'
+                              : 'bg-muted'
+                          }`}
+                        />
+                        <p
+                          className={`text-xs font-medium ${
+                            isActive
+                              ? 'text-foreground'
+                              : isDone
+                              ? 'text-muted-foreground'
+                              : 'text-muted-foreground/60'
+                          }`}
+                        >
+                          {s.label}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </DialogHeader>
+
+            {resetStep === 'email' && (
+              <form onSubmit={handleSendOtp} className="space-y-5">
+                <div>
+                  <Label htmlFor="reset-email" className="text-xs font-medium text-muted-foreground mb-2 block">
+                    School Email Address
+                  </Label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Input
+                      id="reset-email"
+                      type="email"
+                      required
+                      autoFocus
+                      className="h-12 pl-10 rounded-xl bg-card text-sm"
+                      placeholder="name@ccs.edu"
+                      value={resetEmail}
+                      onChange={(e) => setResetEmail(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                {resetError && (
+                  <div className="bg-destructive/10 border border-destructive/30 text-destructive px-4 py-3 rounded-xl text-sm font-medium">
+                    {resetError}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between pt-3 border-t border-border/50">
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-4"
+                    onClick={() => {
+                      setShowForgot(false);
+                      setContactForm((p) => ({ ...p, email: resetEmail || p.email, topic: 'Password Reset' }));
+                      setShowContact(true);
+                    }}
+                  >
+                    Contact administrator
+                  </button>
+                  <div className="flex gap-2">
+                    <Button type="button" variant="ghost" size="sm" className="h-9 rounded-full px-4 text-xs" onClick={() => setShowForgot(false)}>
+                      Cancel
+                    </Button>
+                    <Button type="submit" size="sm" disabled={resetLoading} className="h-9 rounded-full px-4 text-xs gap-1.5 bg-[#E91E63] hover:bg-[#D81B60] text-white">
+                      {resetLoading ? (
+                        <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white" />
+                      ) : (
+                        <>
+                          <span>Send Code</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </div>
+              </form>
+            )}
+
+            {resetStep === 'otp' && (
+              <form onSubmit={handleVerifyOtp} className="space-y-5">
+                {resetInfo && (
+                  <div className="bg-muted/50 border border-border/60 text-muted-foreground px-4 py-3 rounded-xl text-sm leading-relaxed">
+                    {resetInfo} Codes expire in 10 minutes.
+                  </div>
+                )}
+
+                <div className="space-y-2.5">
+                  <Label className="text-xs font-medium text-muted-foreground block">
+                    6-Digit Verification Code
+                  </Label>
+                  <div className="grid grid-cols-6 gap-2.5 sm:gap-3" onPaste={handleOtpPaste}>
+                    {Array.from({ length: 6 }, (_, idx) => (
+                      <input
+                        key={idx}
+                        ref={(el) => {
+                          otpInputRefs.current[idx] = el;
+                        }}
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+                        maxLength={6}
+                        aria-label={`Digit ${idx + 1}`}
+                        value={resetOtp[idx] || ''}
+                        onChange={(e) => handleOtpDigitChange(idx, e.target.value)}
+                        onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                        className="h-14 w-full rounded-xl border border-input bg-card text-center text-xl font-mono font-semibold text-foreground shadow-xs transition-all focus:outline-none focus:border-[#E91E63] focus:ring-2 focus:ring-[#E91E63]/20"
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                {resetError && (
+                  <div className="bg-destructive/10 border border-destructive/30 text-destructive px-4 py-3 rounded-xl text-sm font-medium">
+                    {resetError}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between text-xs sm:text-sm">
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground"
+                    onClick={() => {
+                      setResetStep('email');
+                      setResetOtp('');
+                      setResetError('');
+                    }}
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    Change email
+                  </button>
+                  <button
+                    type="button"
+                    disabled={resendCooldown > 0 || resetLoading}
+                    onClick={() => handleSendOtp()}
+                    className="font-medium text-[#E91E63] hover:underline disabled:opacity-50 disabled:no-underline"
+                  >
+                    {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}
+                  </button>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-border/50">
+                  <Button type="button" variant="ghost" size="sm" className="h-9 rounded-full px-4 text-xs" onClick={() => setShowForgot(false)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={resetLoading || resetOtp.length !== 6}
+                    className="h-9 rounded-full px-4 text-xs gap-1.5 bg-[#E91E63] hover:bg-[#D81B60] text-white"
+                  >
+                    {resetLoading ? (
+                      <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white" />
+                    ) : (
+                      <>
+                        <span>Verify Code</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            {resetStep === 'password' && (
+              <form onSubmit={handleResetPassword} className="space-y-5">
+                <div>
+                  <Label htmlFor="new-password" className="text-xs font-medium text-muted-foreground mb-2 block">
+                    New Password
+                  </Label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Input
+                      id="new-password"
+                      type={showNewPassword ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      autoFocus
+                      className="h-12 pl-10 pr-10 rounded-xl bg-card text-sm"
+                      placeholder="At least 8 characters"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-muted-foreground hover:text-foreground"
+                      onClick={() => setShowNewPassword((v) => !v)}
+                      aria-label={showNewPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <Label htmlFor="confirm-password" className="text-xs font-medium text-muted-foreground mb-2 block">
+                    Confirm New Password
+                  </Label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Input
+                      id="confirm-password"
+                      type={showNewPassword ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      className="h-12 pl-10 rounded-xl bg-card text-sm"
+                      placeholder="Re-enter your new password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2 rounded-xl bg-muted/40 border border-border/50 px-4 py-3 text-xs sm:text-sm">
+                  <div className={`flex items-center gap-2 ${newPassword.length >= 8 ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'}`}>
+                    <Check className="w-4 h-4 shrink-0" />
+                    <span>At least 8 characters</span>
+                  </div>
+                  <div className={`flex items-center gap-2 ${confirmPassword && newPassword === confirmPassword ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'}`}>
+                    <Check className="w-4 h-4 shrink-0" />
+                    <span>Passwords match</span>
+                  </div>
+                </div>
+
+                {resetError && (
+                  <div className="bg-destructive/10 border border-destructive/30 text-destructive px-4 py-3 rounded-xl text-sm font-medium">
+                    {resetError}
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-border/50">
+                  <Button type="button" variant="ghost" size="sm" className="h-9 rounded-full px-4 text-xs" onClick={() => setShowForgot(false)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={resetLoading || newPassword.length < 8 || newPassword !== confirmPassword}
+                    className="h-9 rounded-full px-4 text-xs gap-1.5 bg-[#E91E63] hover:bg-[#D81B60] text-white"
+                  >
+                    {resetLoading ? (
+                      <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white" />
+                    ) : (
+                      <span>Update Password</span>
+                    )}
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            {resetStep === 'success' && (
+              <div className="flex justify-end pt-3 border-t border-border/50">
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-9 rounded-full px-5 text-xs bg-[#E91E63] hover:bg-[#D81B60] text-white"
+                  onClick={() => setShowForgot(false)}
+                >
+                  Back to Sign In
+                </Button>
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
 
         <Dialog open={showContact} onOpenChange={setShowContact}>
           <DialogContent className="sm:max-w-lg rounded-2xl">
