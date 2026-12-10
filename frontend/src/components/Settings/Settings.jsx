@@ -1,9 +1,10 @@
 import axios from 'axios';
-import { Monitor, Moon, Sun, Check } from 'lucide-react';
-import React, { useEffect, useMemo, useState } from 'react';
+import { Monitor, Moon, Sun, Check, Mail, ArrowRight } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
@@ -27,6 +28,27 @@ const Settings = () => {
   const [savingPwd, setSavingPwd] = useState(false);
   const [pwdError, setPwdError] = useState(null);
   const [pwdSuccess, setPwdSuccess] = useState('');
+  const [showPwdOtpModal, setShowPwdOtpModal] = useState(false);
+  const [pwdOtp, setPwdOtp] = useState('');
+  const [pwdOtpError, setPwdOtpError] = useState('');
+  const [pwdOtpTargetEmail, setPwdOtpTargetEmail] = useState('');
+  const [sendingPwdOtp, setSendingPwdOtp] = useState(false);
+  const [pwdResendCooldown, setPwdResendCooldown] = useState(0);
+  const pwdOtpRefs = useRef([]);
+
+  useEffect(() => {
+    if (pwdResendCooldown <= 0) return undefined;
+    const timer = setTimeout(() => setPwdResendCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [pwdResendCooldown]);
+
+  useEffect(() => {
+    if (showPwdOtpModal) {
+      const id = setTimeout(() => pwdOtpRefs.current[0]?.focus(), 50);
+      return () => clearTimeout(id);
+    }
+    return undefined;
+  }, [showPwdOtpModal]);
 
   const [acad, setAcad] = useState({ year: '', term: '', start_date: '', end_date: '' });
   const [savingAcad, setSavingAcad] = useState(false);
@@ -89,23 +111,125 @@ const Settings = () => {
     }
   };
 
+  const sendPasswordOtp = async ({ openModal = true } = {}) => {
+    setSendingPwdOtp(true);
+    setPwdError(null);
+    setPwdOtpError('');
+    try {
+      const res = await axios.post('/api/me/password/send-otp');
+      setPwdOtpTargetEmail(res.data?.email || profile.email || user?.email || '');
+      setPwdResendCooldown(60);
+      if (openModal) {
+        setPwdOtp('');
+        setShowPwdOtpModal(true);
+      }
+    } catch (e) {
+      const retryAfter = e?.response?.data?.retryAfter;
+      if (retryAfter) setPwdResendCooldown(Number(retryAfter));
+      const msg = e?.response?.data?.error || 'Failed to send verification code';
+      if (showPwdOtpModal) {
+        setPwdOtpError(msg);
+      } else {
+        setPwdError(msg);
+      }
+    } finally {
+      setSendingPwdOtp(false);
+    }
+  };
+
   const changePassword = async () => {
-    if (!pwd.next || pwd.next !== pwd.confirm) {
+    setPwdError(null);
+    setPwdSuccess('');
+    if (!pwd.current) {
+      setPwdError('Current password is required');
+      return;
+    }
+    if (!pwd.next || pwd.next.length < 8) {
+      setPwdError('New password must be at least 8 characters');
+      return;
+    }
+    if (pwd.next !== pwd.confirm) {
       setPwdError('Passwords do not match');
       return;
     }
+    await sendPasswordOtp({ openModal: true });
+  };
+
+  const confirmPasswordChangeWithOtp = async (e) => {
+    e.preventDefault();
     setSavingPwd(true);
+    setPwdOtpError('');
     setPwdError(null);
-    setPwdSuccess('');
     try {
-      await axios.put('/api/me/password', { current: pwd.current, next: pwd.next });
+      await axios.put('/api/me/password', {
+        current: pwd.current,
+        next: pwd.next,
+        otp: pwdOtp.trim(),
+      });
+      setShowPwdOtpModal(false);
       setPwd({ current: '', next: '', confirm: '' });
+      setPwdOtp('');
       setPwdSuccess('Password updated');
     } catch (e) {
-      setPwdError(e?.response?.data?.error || 'Failed to update password');
+      const msg = e?.response?.data?.error || 'Failed to update password';
+      if (msg.toLowerCase().includes('current password')) {
+        setShowPwdOtpModal(false);
+        setPwdError(msg);
+      } else {
+        setPwdOtpError(msg);
+      }
     } finally {
       setSavingPwd(false);
     }
+  };
+
+  const handlePwdOtpChange = (index, rawValue) => {
+    const digits = rawValue.replace(/\D/g, '');
+    if (!digits) {
+      const chars = Array.from({ length: 6 }, (_, i) => pwdOtp[i] || '');
+      chars[index] = '';
+      setPwdOtp(chars.join(''));
+      return;
+    }
+    if (digits.length > 1) {
+      const next = (pwdOtp.slice(0, index) + digits).slice(0, 6);
+      setPwdOtp(next);
+      pwdOtpRefs.current[Math.min(next.length, 5)]?.focus();
+      return;
+    }
+    const chars = Array.from({ length: 6 }, (_, i) => pwdOtp[i] || '');
+    chars[index] = digits;
+    setPwdOtp(chars.join(''));
+    if (index < 5) pwdOtpRefs.current[index + 1]?.focus();
+  };
+
+  const handlePwdOtpKeyDown = (index, e) => {
+    if (e.key === 'Backspace') {
+      e.preventDefault();
+      const chars = Array.from({ length: 6 }, (_, i) => pwdOtp[i] || '');
+      if (chars[index]) {
+        chars[index] = '';
+        setPwdOtp(chars.join(''));
+      } else if (index > 0) {
+        chars[index - 1] = '';
+        setPwdOtp(chars.join(''));
+        pwdOtpRefs.current[index - 1]?.focus();
+      }
+    } else if (e.key === 'ArrowLeft' && index > 0) {
+      e.preventDefault();
+      pwdOtpRefs.current[index - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && index < 5) {
+      e.preventDefault();
+      pwdOtpRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handlePwdOtpPaste = (e) => {
+    const pasted = e.clipboardData?.getData('text')?.replace(/\D/g, '').slice(0, 6);
+    if (!pasted) return;
+    e.preventDefault();
+    setPwdOtp(pasted);
+    pwdOtpRefs.current[Math.min(pasted.length, 5)]?.focus();
   };
 
   const saveAcad = async () => {
@@ -319,8 +443,8 @@ const Settings = () => {
                   </span>
                 )}
               </div>
-              <Button onClick={changePassword} disabled={savingPwd || isArchivedView} size="sm" className="rounded-full px-5">
-                {savingPwd ? 'Updating...' : 'Change Password'}
+              <Button onClick={changePassword} disabled={savingPwd || sendingPwdOtp || isArchivedView} size="sm" className="rounded-full px-5">
+                {sendingPwdOtp ? 'Sending OTP...' : savingPwd ? 'Updating...' : 'Change Password'}
               </Button>
             </div>
           </Card>
@@ -392,6 +516,96 @@ const Settings = () => {
           </div>
         </div>
       )}
+
+      <Dialog open={showPwdOtpModal} onOpenChange={setShowPwdOtpModal}>
+        <DialogContent className="sm:max-w-[520px] rounded-2xl p-7 sm:p-8 gap-6">
+          <DialogHeader>
+            <div className="flex items-start gap-4">
+              <div className="h-12 w-12 rounded-xl flex items-center justify-center shrink-0 bg-[#E91E63]/10 text-[#E91E63]">
+                <Mail className="w-6 h-6" />
+              </div>
+              <div className="min-w-0">
+                <DialogTitle className="text-xl font-semibold tracking-tight">
+                  Verify password change
+                </DialogTitle>
+                <DialogDescription className="text-sm mt-1">
+                  Enter the 6-digit verification code sent to{' '}
+                  <span className="font-medium text-foreground">{pwdOtpTargetEmail}</span>.
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          <form onSubmit={confirmPasswordChangeWithOtp} className="space-y-5">
+            <div className="bg-muted/50 border border-border/60 text-muted-foreground px-4 py-3 rounded-xl text-sm leading-relaxed">
+              For your security, please confirm this password change with the code sent to your email. Codes expire in 10 minutes.
+            </div>
+
+            <div className="space-y-2.5">
+              <Label className="text-xs font-medium text-muted-foreground block">
+                6-Digit Verification Code
+              </Label>
+              <div className="grid grid-cols-6 gap-2.5 sm:gap-3" onPaste={handlePwdOtpPaste}>
+                {Array.from({ length: 6 }, (_, idx) => (
+                  <input
+                    key={idx}
+                    ref={(el) => {
+                      pwdOtpRefs.current[idx] = el;
+                    }}
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+                    maxLength={6}
+                    aria-label={`Digit ${idx + 1}`}
+                    value={pwdOtp[idx] || ''}
+                    onChange={(e) => handlePwdOtpChange(idx, e.target.value)}
+                    onKeyDown={(e) => handlePwdOtpKeyDown(idx, e)}
+                    className="h-14 w-full rounded-xl border border-input bg-card text-center text-xl font-mono font-semibold text-foreground shadow-xs transition-all focus:outline-none focus:border-[#E91E63] focus:ring-2 focus:ring-[#E91E63]/20"
+                  />
+                ))}
+              </div>
+            </div>
+
+            {pwdOtpError && (
+              <div className="bg-destructive/10 border border-destructive/30 text-destructive px-4 py-3 rounded-xl text-sm font-medium">
+                {pwdOtpError}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end text-xs sm:text-sm">
+              <button
+                type="button"
+                disabled={pwdResendCooldown > 0 || sendingPwdOtp}
+                onClick={() => sendPasswordOtp({ openModal: false })}
+                className="font-medium text-[#E91E63] hover:underline disabled:opacity-50 disabled:no-underline"
+              >
+                {pwdResendCooldown > 0 ? `Resend in ${pwdResendCooldown}s` : 'Resend code'}
+              </button>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-border/50">
+              <Button type="button" variant="ghost" size="sm" className="h-9 rounded-full px-4 text-xs" onClick={() => setShowPwdOtpModal(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={savingPwd || pwdOtp.length !== 6}
+                className="h-9 rounded-full px-4 text-xs gap-1.5 bg-[#E91E63] hover:bg-[#D81B60] text-white"
+              >
+                {savingPwd ? (
+                  <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white" />
+                ) : (
+                  <>
+                    <span>Verify &amp; Update</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </>
+                )}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
