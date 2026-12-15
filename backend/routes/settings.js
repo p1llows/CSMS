@@ -28,9 +28,28 @@ const splitName = (fullName) => {
   return { first: parts.join(' '), last };
 };
 
+let profileColumnsEnsured = false;
+const ensureProfileColumns = async () => {
+  if (profileColumnsEnsured) return;
+  await db.query(`
+    ALTER TABLE users
+      ADD COLUMN IF NOT EXISTS middle_name VARCHAR(100),
+      ADD COLUMN IF NOT EXISTS phone VARCHAR(30),
+      ADD COLUMN IF NOT EXISTS address VARCHAR(255),
+      ADD COLUMN IF NOT EXISTS gender VARCHAR(30)
+  `);
+  profileColumnsEnsured = true;
+};
+
 const updateMeSchema = z.object({
-  name: z.string().trim().min(1, 'Name is required').max(200),
+  name: z.string().trim().min(1).max(200).optional(),
+  first_name: z.string().trim().min(1, 'First name is required').max(100).optional(),
+  middle_name: z.string().trim().max(100).optional().default(''),
+  last_name: z.string().trim().max(100).optional().default(''),
   email: z.string().trim().email('Valid email is required').max(255),
+  phone: z.string().trim().max(30).optional().default(''),
+  address: z.string().trim().max(255).optional().default(''),
+  gender: z.string().trim().max(30).optional().default(''),
 });
 
 const updatePasswordSchema = z.object({
@@ -47,20 +66,59 @@ const academicYearSchema = z.object({
 });
 
 // GET /api/me
-router.get('/me', authenticateToken, (req, res) => {
-  res.json(req.user);
+router.get('/me', authenticateToken, async (req, res) => {
+  try {
+    await ensureProfileColumns();
+    const result = await db.query(
+      `SELECT id, student_id, first_name, middle_name, last_name, email, role, year_level, section, phone, address, gender
+       FROM users
+       WHERE id = $1`,
+      [req.user.id]
+    );
+    const u = result.rows[0];
+    if (!u) return res.json(req.user);
+    return res.json({
+      ...req.user,
+      schoolId: u.student_id,
+      firstName: u.first_name || '',
+      middleName: u.middle_name || '',
+      lastName: u.last_name || '',
+      name: [u.first_name, u.middle_name, u.last_name].filter(Boolean).join(' ').trim(),
+      email: u.email,
+      role: (u.role || '').toUpperCase(),
+      yearLevel: u.year_level || null,
+      yearSection: u.section || null,
+      phone: u.phone || '',
+      address: u.address || '',
+      gender: u.gender || '',
+    });
+  } catch (error) {
+    console.error('Get profile error:', error);
+    return res.json(req.user);
+  }
 });
 
 // PUT /api/me
 router.put('/me', authenticateToken, async (req, res) => {
   try {
+    await ensureProfileColumns();
     const parsed = updateMeSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.errors[0]?.message || 'Invalid profile data' });
     }
 
-    const { name, email } = parsed.data;
-    const { first, last } = splitName(name);
+    const { name, first_name, middle_name, last_name, email, phone, address, gender } = parsed.data;
+    let first = (first_name || '').trim();
+    const middle = (middle_name || '').trim();
+    let last = (last_name || '').trim();
+    if (!first && name) {
+      const split = splitName(name);
+      first = split.first;
+      last = split.last;
+    }
+    if (!first) {
+      return res.status(400).json({ error: 'First name is required' });
+    }
 
     const existing = await db.query(
       'SELECT id FROM users WHERE LOWER(email) = LOWER($1) AND id != $2',
@@ -72,20 +130,27 @@ router.put('/me', authenticateToken, async (req, res) => {
 
     const result = await db.query(
       `UPDATE users
-       SET first_name = $1, last_name = $2, email = $3, updated_at = CURRENT_TIMESTAMP
-       WHERE id = $4
-       RETURNING id, student_id, first_name, last_name, email, role, section`,
-      [first, last, email, req.user.id]
+       SET first_name = $1, middle_name = $2, last_name = $3, email = $4, phone = $5, address = $6, gender = $7, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $8
+       RETURNING id, student_id, first_name, middle_name, last_name, email, role, year_level, section, phone, address, gender`,
+      [first, middle || null, last, email, phone || null, address || null, gender || null, req.user.id]
     );
 
     const u = result.rows[0];
     res.json({
       id: u.id,
       schoolId: u.student_id,
-      name: [u.first_name, u.last_name].filter(Boolean).join(' ').trim(),
+      firstName: u.first_name || '',
+      middleName: u.middle_name || '',
+      lastName: u.last_name || '',
+      name: [u.first_name, u.middle_name, u.last_name].filter(Boolean).join(' ').trim(),
       email: u.email,
       role: (u.role || '').toUpperCase(),
+      yearLevel: u.year_level || null,
       yearSection: u.section || null,
+      phone: u.phone || '',
+      address: u.address || '',
+      gender: u.gender || '',
     });
   } catch (error) {
     console.error('Update profile error:', error);
