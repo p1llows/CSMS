@@ -1,4 +1,5 @@
 const express = require('express');
+const XLSX = require('xlsx');
 const db = require('../config/database');
 const { authenticateToken, requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLogger');
@@ -24,6 +25,155 @@ function rowsToCsv(rows, fallbackHeaders = []) {
     ...rows.map((r) => headers.map((h) => toCsvCell(r[h])).join(',')),
   ];
   return lines.join('\n');
+}
+
+const DATASET_META = {
+  users: {
+    title: 'CSMS — Users & Accounts',
+    sheetName: 'Users',
+    columns: [
+      { key: 'id', label: 'ID' },
+      { key: 'student_id', label: 'Student ID' },
+      { key: 'first_name', label: 'First Name' },
+      { key: 'last_name', label: 'Last Name' },
+      { key: 'email', label: 'Email' },
+      { key: 'role', label: 'Role' },
+      { key: 'year_level', label: 'Year Level' },
+      { key: 'section', label: 'Section' },
+      { key: 'created_at', label: 'Created At', type: 'datetime' },
+    ],
+  },
+  events: {
+    title: 'CSMS — Events & FRC',
+    sheetName: 'Events',
+    columns: [
+      { key: 'id', label: 'ID' },
+      { key: 'name', label: 'Event Name' },
+      { key: 'type', label: 'Type' },
+      { key: 'event_date', label: 'Event Date', type: 'date' },
+      { key: 'start_time', label: 'Start Time' },
+      { key: 'end_time', label: 'End Time' },
+      { key: 'location', label: 'Location' },
+      { key: 'penalty_hours', label: 'Penalty (hrs)' },
+      { key: 'deduction_hours', label: 'Deduction (hrs)' },
+      { key: 'is_mandatory', label: 'Mandatory', type: 'bool' },
+      { key: 'is_multi_session', label: 'Multi-Session', type: 'bool' },
+      { key: 'allow_half_credit', label: 'Half Credit', type: 'bool' },
+      { key: 'created_at', label: 'Created At', type: 'datetime' },
+    ],
+  },
+  attendance: {
+    title: 'CSMS — Attendance Records',
+    sheetName: 'Attendance',
+    columns: [
+      { key: 'id', label: 'ID' },
+      { key: 'student_id', label: 'Student ID' },
+      { key: 'student_name', label: 'Student Name' },
+      { key: 'year_level', label: 'Year' },
+      { key: 'section', label: 'Section' },
+      { key: 'event_name', label: 'Event' },
+      { key: 'event_type', label: 'Event Type' },
+      { key: 'event_date', label: 'Event Date', type: 'date' },
+      { key: 'status', label: 'Status' },
+      { key: 'am_in', label: 'AM In', type: 'bool' },
+      { key: 'am_out', label: 'AM Out', type: 'bool' },
+      { key: 'pm_in', label: 'PM In', type: 'bool' },
+      { key: 'pm_out', label: 'PM Out', type: 'bool' },
+      { key: 'recorded_at', label: 'Recorded At', type: 'datetime' },
+    ],
+  },
+  service_hours: {
+    title: 'CSMS — Service Hours Ledger',
+    sheetName: 'Service Hours',
+    columns: [
+      { key: 'id', label: 'ID' },
+      { key: 'student_id', label: 'Student ID' },
+      { key: 'student_name', label: 'Student Name' },
+      { key: 'hours', label: 'Hours' },
+      { key: 'type', label: 'Entry Type' },
+      { key: 'source_type', label: 'Source' },
+      { key: 'source_id', label: 'Source ID' },
+      { key: 'description', label: 'Description' },
+      { key: 'recorded_at', label: 'Recorded At', type: 'datetime' },
+    ],
+  },
+  activity_logs: {
+    title: 'CSMS — Activity Logs',
+    sheetName: 'Activity Logs',
+    columns: [
+      { key: 'id', label: 'ID' },
+      { key: 'actor_name', label: 'Actor' },
+      { key: 'actor_role', label: 'Role' },
+      { key: 'action', label: 'Action' },
+      { key: 'entity_type', label: 'Entity' },
+      { key: 'entity_id', label: 'Entity ID' },
+      { key: 'details', label: 'Details', type: 'json' },
+      { key: 'created_at', label: 'Timestamp', type: 'datetime' },
+    ],
+  },
+};
+
+function formatExcelCell(val, type) {
+  if (val === null || val === undefined) return '';
+  if (type === 'bool') return val ? 'Yes' : 'No';
+  if (type === 'date') {
+    const d = new Date(val);
+    return Number.isNaN(d.getTime()) ? String(val) : d.toISOString().slice(0, 10);
+  }
+  if (type === 'datetime') {
+    const d = new Date(val);
+    return Number.isNaN(d.getTime()) ? String(val) : d.toISOString().replace('T', ' ').slice(0, 16);
+  }
+  if (type === 'json' || typeof val === 'object') {
+    try { return JSON.stringify(val); } catch { return String(val); }
+  }
+  return val;
+}
+
+function buildExcelBuffer(dataset, rows, termLabel) {
+  const meta = DATASET_META[dataset] || {
+    title: `CSMS — ${dataset}`,
+    sheetName: dataset.slice(0, 31),
+    columns: (rows[0] ? Object.keys(rows[0]) : []).map((k) => ({ key: k, label: k })),
+  };
+  const cols = meta.columns;
+  const headerRow = cols.map((c) => c.label);
+  const dataRows = rows.map((r) => cols.map((c) => formatExcelCell(r[c.key], c.type)));
+
+  const exportedAt = new Date().toISOString().replace('T', ' ').slice(0, 16);
+  const subtitle = `Term: ${termLabel}   |   Exported: ${exportedAt} UTC   |   Records: ${rows.length}`;
+  const sheetAoA = [
+    [meta.title],
+    [subtitle],
+    [],
+    headerRow,
+    ...dataRows,
+  ];
+
+  const ws = XLSX.utils.aoa_to_sheet(sheetAoA);
+
+  if (cols.length > 1) {
+    ws['!merges'] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: cols.length - 1 } },
+      { s: { r: 1, c: 0 }, e: { r: 1, c: cols.length - 1 } },
+    ];
+    const lastCol = XLSX.utils.encode_col(cols.length - 1);
+    const lastRow = Math.max(4, 4 + dataRows.length);
+    ws['!autofilter'] = { ref: `A4:${lastCol}${lastRow}` };
+  }
+
+  ws['!cols'] = cols.map((c, idx) => {
+    let maxLen = c.label.length;
+    for (const row of dataRows) {
+      const len = String(row[idx] ?? '').length;
+      if (len > maxLen) maxLen = len;
+    }
+    return { wch: Math.min(48, Math.max(10, maxLen + 3)) };
+  });
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, meta.sheetName);
+  return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
 }
 
 // GET /api/admin/activity-logs
@@ -149,6 +299,16 @@ router.get('/export/:dataset', authenticateToken, requireAdmin, async (req, res)
     if (format === 'json') {
       res.setHeader('Content-Disposition', `attachment; filename="csms-${dataset}-${stamp}.json"`);
       return res.json(result.rows);
+    }
+
+    if (format === 'xlsx' || format === 'excel') {
+      const termLabel = termFilter
+        ? `${termFilter.year || ''} ${termFilter.term || ''}`.trim()
+        : 'All Terms';
+      const buffer = buildExcelBuffer(dataset, result.rows, termLabel || 'Current');
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="csms-${dataset}-${stamp}.xlsx"`);
+      return res.send(buffer);
     }
 
     const fallbackHeaders = {

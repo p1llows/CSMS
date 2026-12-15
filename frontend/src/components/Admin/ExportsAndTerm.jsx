@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { Archive, Check, Download, Eye, Trash2 } from 'lucide-react';
+import { Archive, Check, Download, Eye, FileSpreadsheet, Trash2 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 
 import {
@@ -16,7 +16,24 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useTerm } from '../../context/TermContext.jsx';
+
+const SEMESTER_MAP = {
+  '1': '1st Semester',
+  '2': '2nd Semester',
+  '3': '3rd Semester',
+};
+
+const normalizeTermToNumber = (term) => {
+  const s = String(term || '').trim();
+  if (s === '1' || s.toLowerCase().startsWith('1st')) return '1';
+  if (s === '2' || s.toLowerCase().startsWith('2nd')) return '2';
+  if (s === '3' || s.toLowerCase().startsWith('3rd')) return '3';
+  return '';
+};
+
+const formatTermForSave = (val) => SEMESTER_MAP[val] || val || undefined;
 
 const ExportsAndTerm = ({ onNavigate }) => {
   const { currentTerm, archivedTerms, selectTerm, refreshTerms, selectedTerm, resetToActiveTerm, isArchivedView } = useTerm();
@@ -35,6 +52,11 @@ const ExportsAndTerm = ({ onNavigate }) => {
   const [termSuccess, setTermSuccess] = useState('');
   const [exportingKey, setExportingKey] = useState('');
   const [exportError, setExportError] = useState('');
+  const [acad, setAcad] = useState({ year: '', term: '', start_date: '', end_date: '' });
+  const [savingAcad, setSavingAcad] = useState(false);
+  const [acadError, setAcadError] = useState(null);
+  const [acadSuccess, setAcadSuccess] = useState('');
+  const [termMode, setTermMode] = useState('edit');
 
   const cardClass =
     'rounded-2xl border border-border/60 bg-card p-5 sm:p-6 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.03)] dark:shadow-none space-y-5';
@@ -57,6 +79,42 @@ const ExportsAndTerm = ({ onNavigate }) => {
       });
   }, [currentTerm, archivedTerms]);
 
+  useEffect(() => {
+    axios.get('/api/settings/academic-year')
+      .then((res) => {
+        const s = res.data || {};
+        setAcad({
+          year: s.year || '',
+          term: normalizeTermToNumber(s.term),
+          start_date: s.start_date ? s.start_date.slice(0, 10) : '',
+          end_date: s.end_date ? s.end_date.slice(0, 10) : '',
+        });
+      })
+      .catch(() => {});
+  }, [currentTerm]);
+
+  const saveAcad = async () => {
+    setSavingAcad(true);
+    setAcadError(null);
+    setAcadSuccess('');
+    try {
+      const payload = {
+        year: acad.year,
+        term: formatTermForSave(acad.term),
+        start_date: acad.start_date || undefined,
+        end_date: acad.end_date || undefined,
+      };
+      await axios.put('/api/settings/academic-year', payload);
+      setAcadSuccess('Saved');
+      window.dispatchEvent(new Event('settings:academic-updated'));
+      await refreshTerms();
+    } catch (e) {
+      setAcadError(e?.response?.data?.error || 'Failed to save academic year');
+    } finally {
+      setSavingAcad(false);
+    }
+  };
+
   const handleExport = async (dataset, format) => {
     const key = `${dataset}-${format}`;
     setExportingKey(key);
@@ -69,7 +127,12 @@ const ExportsAndTerm = ({ onNavigate }) => {
         },
         responseType: 'blob',
       });
-      const mimeType = format === 'json' ? 'application/json' : 'text/csv;charset=utf-8';
+      const mimeTypes = {
+        json: 'application/json',
+        xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        csv: 'text/csv;charset=utf-8',
+      };
+      const mimeType = mimeTypes[format] || 'application/octet-stream';
       const url = window.URL.createObjectURL(new Blob([res.data], { type: mimeType }));
       const link = document.createElement('a');
       link.href = url;
@@ -109,7 +172,10 @@ const ExportsAndTerm = ({ onNavigate }) => {
     setTermError('');
     setTermSuccess('');
     try {
-      const res = await axios.post('/api/admin/terms/rollover', rolloverForm);
+      const res = await axios.post('/api/admin/terms/rollover', {
+        ...rolloverForm,
+        term: formatTermForSave(rolloverForm.term) || '',
+      });
       setTermsData({
         current: res.data.current || {},
         archived: res.data.archived || [],
@@ -194,6 +260,15 @@ const ExportsAndTerm = ({ onNavigate }) => {
                   </div>
                   <div className="flex items-center gap-2">
                     <Button
+                      size="sm"
+                      className="rounded-full px-3.5 gap-1.5"
+                      disabled={exportingKey === `${ds.id}-xlsx`}
+                      onClick={() => handleExport(ds.id, 'xlsx')}
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      Excel
+                    </Button>
+                    <Button
                       variant="outline"
                       size="sm"
                       className="rounded-full px-3.5 gap-1.5 border-border/80"
@@ -220,15 +295,15 @@ const ExportsAndTerm = ({ onNavigate }) => {
         </div>
       </div>
 
-      {/* Section 2: Term / Semester Rollover */}
+      {/* Section 2: Academic Term & Rollover */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start pt-6 border-t border-border/60">
         <div>
           <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
             <Archive className="w-4 h-4 text-muted-foreground" />
-            Term / Semester Rollover
+            Academic Term &amp; Rollover
           </h3>
           <p className="text-sm text-muted-foreground mt-1">
-            Archive the current term summary and switch to a new academic year or semester.
+            Edit the active term details or archive the current term to start a new semester.
           </p>
           <p className="text-xs text-muted-foreground mt-3">
             Active term:{' '}
@@ -241,65 +316,167 @@ const ExportsAndTerm = ({ onNavigate }) => {
         </div>
         <div className="lg:col-span-2">
           <Card className={cardClass}>
-            <form onSubmit={handleRollover} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <Label className="text-xs font-medium text-muted-foreground mb-1.5 block">New Academic Year</Label>
-                  <Input
-                    className="rounded-xl"
-                    value={rolloverForm.year}
-                    onChange={(e) => setRolloverForm({ ...rolloverForm, year: e.target.value })}
-                    placeholder="e.g. 2026-2027"
-                    required
-                  />
+            <div className="inline-flex items-center rounded-full bg-muted p-1">
+              <button
+                type="button"
+                onClick={() => { setTermMode('edit'); setTermError(''); setTermSuccess(''); }}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors ${
+                  termMode === 'edit'
+                    ? 'bg-card text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Edit Current Term
+              </button>
+              <button
+                type="button"
+                onClick={() => { setTermMode('rollover'); setAcadError(null); setAcadSuccess(''); }}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors ${
+                  termMode === 'rollover'
+                    ? 'bg-card text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Start New Term (Archive)
+              </button>
+            </div>
+
+            {termMode === 'edit' ? (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <Label className="text-xs font-medium text-muted-foreground mb-1.5 block">Academic Year</Label>
+                    <Input
+                      className="rounded-xl"
+                      value={acad.year}
+                      onChange={(e) => setAcad((p) => ({ ...p, year: e.target.value }))}
+                      placeholder="e.g. 2025-2026"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs font-medium text-muted-foreground mb-1.5 block">Term / Semester</Label>
+                    <Select
+                      value={acad.term}
+                      onValueChange={(val) => setAcad((p) => ({ ...p, term: val }))}
+                    >
+                      <SelectTrigger className="rounded-xl bg-background">
+                        <SelectValue placeholder="Select term (1–3)">
+                          {acad.term ? SEMESTER_MAP[acad.term] || acad.term : 'Select term (1–3)'}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="1">1 — 1st Semester</SelectItem>
+                        <SelectItem value="2">2 — 2nd Semester</SelectItem>
+                        <SelectItem value="3">3 — 3rd Semester</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label className="text-xs font-medium text-muted-foreground mb-1.5 block">Start Date (Optional)</Label>
+                    <Input
+                      type="date"
+                      className="rounded-xl"
+                      value={acad.start_date}
+                      onChange={(e) => setAcad((p) => ({ ...p, start_date: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs font-medium text-muted-foreground mb-1.5 block">End Date (Optional)</Label>
+                    <Input
+                      type="date"
+                      className="rounded-xl"
+                      value={acad.end_date}
+                      onChange={(e) => setAcad((p) => ({ ...p, end_date: e.target.value }))}
+                    />
+                  </div>
                 </div>
-                <div>
-                  <Label className="text-xs font-medium text-muted-foreground mb-1.5 block">New Term / Semester</Label>
-                  <Input
-                    className="rounded-xl"
-                    value={rolloverForm.term}
-                    onChange={(e) => setRolloverForm({ ...rolloverForm, term: e.target.value })}
-                    placeholder="e.g. 2nd Semester"
-                  />
-                </div>
-                <div>
-                  <Label className="text-xs font-medium text-muted-foreground mb-1.5 block">Start Date</Label>
-                  <Input
-                    type="date"
-                    className="rounded-xl"
-                    value={rolloverForm.start_date}
-                    onChange={(e) => setRolloverForm({ ...rolloverForm, start_date: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <Label className="text-xs font-medium text-muted-foreground mb-1.5 block">End Date</Label>
-                  <Input
-                    type="date"
-                    className="rounded-xl"
-                    value={rolloverForm.end_date}
-                    onChange={(e) => setRolloverForm({ ...rolloverForm, end_date: e.target.value })}
-                  />
+                <p className="text-xs text-muted-foreground">
+                  Updates the active academic year and dates without archiving current records.
+                </p>
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="text-xs">
+                    {acadError && <span className="text-destructive">{acadError}</span>}
+                    {acadSuccess && (
+                      <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
+                        <Check className="w-3.5 h-3.5" /> {acadSuccess}
+                      </span>
+                    )}
+                  </div>
+                  <Button onClick={saveAcad} disabled={savingAcad || isArchivedView} size="sm" className="rounded-full px-5">
+                    {savingAcad ? 'Saving...' : 'Save Changes'}
+                  </Button>
                 </div>
               </div>
-
-              <p className="text-xs text-muted-foreground">
-                Previous term records are automatically archived and remain viewable read-only from the term switcher.
-              </p>
-
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <div className="text-xs">
-                  {termError && <span className="text-destructive">{termError}</span>}
-                  {termSuccess && (
-                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
-                      <Check className="w-3.5 h-3.5" /> {termSuccess}
-                    </span>
-                  )}
+            ) : (
+              <form onSubmit={handleRollover} className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <Label className="text-xs font-medium text-muted-foreground mb-1.5 block">New Academic Year</Label>
+                    <Input
+                      className="rounded-xl"
+                      value={rolloverForm.year}
+                      onChange={(e) => setRolloverForm({ ...rolloverForm, year: e.target.value })}
+                      placeholder="e.g. 2026-2027"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs font-medium text-muted-foreground mb-1.5 block">New Term / Semester</Label>
+                    <Select
+                      value={rolloverForm.term}
+                      onValueChange={(val) => setRolloverForm({ ...rolloverForm, term: val })}
+                    >
+                      <SelectTrigger className="rounded-xl bg-background">
+                        <SelectValue placeholder="Select term (1–3)">
+                          {rolloverForm.term ? SEMESTER_MAP[rolloverForm.term] || rolloverForm.term : 'Select term (1–3)'}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="1">1 — 1st Semester</SelectItem>
+                        <SelectItem value="2">2 — 2nd Semester</SelectItem>
+                        <SelectItem value="3">3 — 3rd Semester</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label className="text-xs font-medium text-muted-foreground mb-1.5 block">Start Date</Label>
+                    <Input
+                      type="date"
+                      className="rounded-xl"
+                      value={rolloverForm.start_date}
+                      onChange={(e) => setRolloverForm({ ...rolloverForm, start_date: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs font-medium text-muted-foreground mb-1.5 block">End Date</Label>
+                    <Input
+                      type="date"
+                      className="rounded-xl"
+                      value={rolloverForm.end_date}
+                      onChange={(e) => setRolloverForm({ ...rolloverForm, end_date: e.target.value })}
+                    />
+                  </div>
                 </div>
-                <Button type="submit" disabled={rollingOver || isArchivedView} size="sm" className="rounded-full px-5">
-                  {rollingOver ? 'Rolling over...' : 'Archive & Switch Term'}
-                </Button>
-              </div>
-            </form>
+
+                <p className="text-xs text-muted-foreground">
+                  Previous term records are automatically archived and remain viewable read-only from the term switcher.
+                </p>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="text-xs">
+                    {termError && <span className="text-destructive">{termError}</span>}
+                    {termSuccess && (
+                      <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
+                        <Check className="w-3.5 h-3.5" /> {termSuccess}
+                      </span>
+                    )}
+                  </div>
+                  <Button type="submit" disabled={rollingOver || isArchivedView} size="sm" className="rounded-full px-5">
+                    {rollingOver ? 'Rolling over...' : 'Archive & Switch Term'}
+                  </Button>
+                </div>
+              </form>
+            )}
 
             {termsData.archived.length > 0 && (
               <div className="pt-4 border-t border-border/60 space-y-2">

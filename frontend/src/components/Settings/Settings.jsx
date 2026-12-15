@@ -37,25 +37,6 @@ const Settings = () => {
   const pwdOtpRefs = useRef([]);
 
   useEffect(() => {
-    if (pwdResendCooldown <= 0) return undefined;
-    const timer = setTimeout(() => setPwdResendCooldown((c) => Math.max(0, c - 1)), 1000);
-    return () => clearTimeout(timer);
-  }, [pwdResendCooldown]);
-
-  useEffect(() => {
-    if (showPwdOtpModal) {
-      const id = setTimeout(() => pwdOtpRefs.current[0]?.focus(), 50);
-      return () => clearTimeout(id);
-    }
-    return undefined;
-  }, [showPwdOtpModal]);
-
-  const [acad, setAcad] = useState({ year: '', term: '', start_date: '', end_date: '' });
-  const [savingAcad, setSavingAcad] = useState(false);
-  const [acadError, setAcadError] = useState(null);
-  const [acadSuccess, setAcadSuccess] = useState('');
-
-  useEffect(() => {
     if (user) {
       setProfile(prev => ({
         name: (prev?.name && prev.name.trim().length > 0) ? prev.name : (user.name || ''),
@@ -75,23 +56,6 @@ const Settings = () => {
     };
     loadMe();
   }, []);
-
-  useEffect(() => {
-    const loadAcad = async () => {
-      if (role !== 'ADMIN') return;
-      try {
-        const res = await axios.get('/api/settings/academic-year');
-        const s = res.data || {};
-        setAcad({
-          year: s.year || '',
-          term: s.term || '',
-          start_date: s.start_date ? s.start_date.slice(0, 10) : '',
-          end_date: s.end_date ? s.end_date.slice(0, 10) : ''
-        });
-      } catch { }
-    };
-    loadAcad();
-  }, [role]);
 
   const saveProfile = async () => {
     setSavingProfile(true);
@@ -230,27 +194,6 @@ const Settings = () => {
     e.preventDefault();
     setPwdOtp(pasted);
     pwdOtpRefs.current[Math.min(pasted.length, 5)]?.focus();
-  };
-
-  const saveAcad = async () => {
-    setSavingAcad(true);
-    setAcadError(null);
-    setAcadSuccess('');
-    try {
-      const payload = {
-        year: acad.year,
-        term: acad.term || undefined,
-        start_date: acad.start_date || undefined,
-        end_date: acad.end_date || undefined,
-      };
-      await axios.put('/api/settings/academic-year', payload);
-      setAcadSuccess('Saved');
-      window.dispatchEvent(new Event('settings:academic-updated'));
-    } catch (e) {
-      setAcadError(e?.response?.data?.error || 'Failed to save academic year');
-    } finally {
-      setSavingAcad(false);
-    }
   };
 
   const initials = (
@@ -450,72 +393,6 @@ const Settings = () => {
           </Card>
         </div>
       </div>
-
-      {role === 'ADMIN' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start pt-6 border-t border-border/60">
-          <div>
-            <h3 className="text-base font-semibold text-foreground">Academic Year</h3>
-            <p className="text-sm text-muted-foreground mt-1">
-              Configure the active academic year and term shown across the system.
-            </p>
-          </div>
-          <div className="lg:col-span-2">
-            <Card className={cardClass}>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <Label className="text-xs font-medium text-muted-foreground mb-1.5 block">Academic Year</Label>
-                  <Input
-                    className="rounded-xl"
-                    value={acad.year}
-                    onChange={(e) => setAcad((p) => ({ ...p, year: e.target.value }))}
-                    placeholder="e.g. 2025-2026"
-                  />
-                </div>
-                <div>
-                  <Label className="text-xs font-medium text-muted-foreground mb-1.5 block">Term / Semester</Label>
-                  <Input
-                    className="rounded-xl"
-                    value={acad.term}
-                    onChange={(e) => setAcad((p) => ({ ...p, term: e.target.value }))}
-                    placeholder="e.g. 1st Semester"
-                  />
-                </div>
-                <div>
-                  <Label className="text-xs font-medium text-muted-foreground mb-1.5 block">Start Date (Optional)</Label>
-                  <Input
-                    type="date"
-                    className="rounded-xl"
-                    value={acad.start_date}
-                    onChange={(e) => setAcad((p) => ({ ...p, start_date: e.target.value }))}
-                  />
-                </div>
-                <div>
-                  <Label className="text-xs font-medium text-muted-foreground mb-1.5 block">End Date (Optional)</Label>
-                  <Input
-                    type="date"
-                    className="rounded-xl"
-                    value={acad.end_date}
-                    onChange={(e) => setAcad((p) => ({ ...p, end_date: e.target.value }))}
-                  />
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <div className="text-xs">
-                  {acadError && <span className="text-destructive">{acadError}</span>}
-                  {acadSuccess && (
-                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
-                      <Check className="w-3.5 h-3.5" /> {acadSuccess}
-                    </span>
-                  )}
-                </div>
-                <Button onClick={saveAcad} disabled={savingAcad || isArchivedView} size="sm" className="rounded-full px-5">
-                  {savingAcad ? 'Saving...' : 'Save Academic Year'}
-                </Button>
-              </div>
-            </Card>
-          </div>
-        </div>
-      )}
 
       <Dialog open={showPwdOtpModal} onOpenChange={setShowPwdOtpModal}>
         <DialogContent className="sm:max-w-[520px] rounded-2xl p-7 sm:p-8 gap-6">

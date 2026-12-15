@@ -18,6 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from '@/components/ui/table';
 
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -45,6 +46,8 @@ const UserManagement = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [search, setSearch] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Create modal state
   const [showCreate, setShowCreate] = useState(false);
@@ -213,6 +216,17 @@ const UserManagement = () => {
     });
     return [...base].sort((a, b) => Number(a.id) - Number(b.id));
   }, [users, search, roleFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, roleFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedUsers = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredUsers.slice(start, start + pageSize);
+  }, [filteredUsers, safePage, pageSize]);
 
   const resetCreate = () => {
     setCreateForm(initialForm);
@@ -543,7 +557,7 @@ const UserManagement = () => {
                   <TableCell colSpan={7} className="text-center text-muted-foreground py-10">No users match your filter.</TableCell>
                 </TableRow>
               )}
-              {!loading && !error && filteredUsers.map((u) => {
+              {!loading && !error && paginatedUsers.map((u) => {
                 const role = (u.role || '').toString().toUpperCase();
                 const yearLevel = (u.yearLevel ?? u.year_level ?? null);
                 const section = u.section ?? u.yearSection ?? '';
@@ -614,6 +628,55 @@ const UserManagement = () => {
             </TableBody>
           </Table>
         </div>
+        {!loading && !error && filteredUsers.length > 0 && (
+          <div className="px-4 py-3 border-t border-border/60 bg-muted/20 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
+            <div className="flex items-center gap-3">
+              <span className="tabular-nums">
+                Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filteredUsers.length)} of {filteredUsers.length}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <span>Rows:</span>
+                <Select
+                  value={String(pageSize)}
+                  onValueChange={(v) => { setPageSize(Number(v)); setCurrentPage(1); }}
+                >
+                  <SelectTrigger className="h-7 w-[70px] rounded-full text-xs bg-card">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="10">10</SelectItem>
+                    <SelectItem value="25">25</SelectItem>
+                    <SelectItem value="50">50</SelectItem>
+                    <SelectItem value="100">100</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-full h-7 px-3 text-xs"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              >
+                Prev
+              </Button>
+              <span className="tabular-nums">Page {safePage} of {totalPages}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-full h-7 px-3 text-xs"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+        )}
       </Card>
 
       {/* Create Modal */}
