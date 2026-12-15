@@ -32,13 +32,13 @@ app.use(cors({
 }));
 
 // Rate limiting
-// Global limiter: relaxed in development to avoid throttling dev traffic
+// Global limiter: allow high-volume attendance marking & shared campus Wi-Fi IPs
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: IS_PROD ? 200 : 2000, // higher ceiling for local dev
+  max: IS_PROD ? 2000 : 5000,
   standardHeaders: true,
   legacyHeaders: false,
-  message: 'Too many requests from this IP',
+  message: { error: 'Too many requests from this IP, please try again shortly.' },
   validate: { xForwardedForHeader: false },
 });
 app.use(limiter);
