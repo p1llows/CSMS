@@ -269,7 +269,7 @@ const Login = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground grid grid-cols-1 lg:grid-cols-12">
+    <div className="min-h-[100dvh] bg-background text-foreground grid grid-cols-1 lg:grid-cols-12">
       {/* Left Editorial Panel (Desktop) */}
       <aside className="hidden lg:flex lg:col-span-7 relative flex-col justify-between p-12 xl:p-16 bg-gradient-to-br from-[#AD1457] via-[#E91E63] to-[#F06292] text-white overflow-hidden">
         {/* CCS Building Backdrop (right-anchored & edge-masked like reference) */}
@@ -395,7 +395,7 @@ const Login = () => {
       </aside>
 
       {/* Right Sign-In Column */}
-      <main className="lg:col-span-5 relative flex flex-col justify-center items-center px-6 py-12 sm:px-10 bg-white dark:bg-background overflow-hidden">
+      <main className="lg:col-span-5 relative flex flex-col justify-center items-center px-6 py-6 sm:py-12 sm:px-10 bg-white dark:bg-background overflow-hidden">
         {/* Full-height sweeping soft-pink curves on sign-in canvas */}
         <svg
           aria-hidden="true"
@@ -426,20 +426,20 @@ const Login = () => {
           <ThemeToggle className="h-9 w-9 rounded-full hover:bg-muted" />
         </div>
 
-        <div className="relative z-10 w-full max-w-[380px] space-y-8">
+        <div className="relative z-10 w-full max-w-[380px] space-y-5 sm:space-y-8">
           {/* Mobile Brand Header */}
-          <div className="lg:hidden text-center space-y-2.5">
-            <img src="/logo.png" alt="CSMS Logo" className="mx-auto h-24 w-24 object-contain" />
+          <div className="lg:hidden text-center space-y-1.5 sm:space-y-2.5">
+            <img src="/logo.png" alt="CSMS Logo" className="mx-auto h-16 w-16 sm:h-24 sm:w-24 object-contain" />
             <p className="text-[11px] uppercase tracking-[0.18em] text-muted-foreground">
               College of Computer Science
             </p>
           </div>
 
-          <div className="space-y-1.5 text-center lg:text-left">
-            <h2 className="text-2xl font-semibold tracking-tight text-foreground">
+          <div className="space-y-1 sm:space-y-1.5 text-center lg:text-left">
+            <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
               Sign in to your account
             </h2>
-            <p className="text-sm text-muted-foreground">
+            <p className="text-xs sm:text-sm text-muted-foreground">
               Enter your school email and password to continue.
             </p>
           </div>
@@ -448,7 +448,7 @@ const Login = () => {
             <AnnouncementBanner announcement={announcement} />
           )}
 
-          <form className="space-y-5" onSubmit={handleSubmit}>
+          <form className="space-y-4 sm:space-y-5" onSubmit={handleSubmit}>
             <div className="space-y-4">
               <div>
                 <Label htmlFor="email" className="text-xs font-medium text-muted-foreground mb-1.5 block">
