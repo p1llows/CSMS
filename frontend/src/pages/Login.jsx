@@ -531,7 +531,7 @@ const Login = () => {
               className="w-full h-11 rounded-full text-sm font-medium gap-2 bg-[#E91E63] hover:bg-[#D81B60] text-white shadow-sm"
             >
               {loading ? (
-                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-primary-foreground"></div>
+                <span className="animate-pulse">Signing in...</span>
               ) : (
                 <>
                   <span>Sign In</span>
@@ -690,7 +690,7 @@ const Login = () => {
                     </Button>
                     <Button type="submit" size="sm" disabled={resetLoading} className="h-9 rounded-full px-4 text-xs gap-1.5 bg-[#E91E63] hover:bg-[#D81B60] text-white">
                       {resetLoading ? (
-                        <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white" />
+                        <span className="animate-pulse">Sending...</span>
                       ) : (
                         <>
                           <span>Send Code</span>
@@ -776,7 +776,7 @@ const Login = () => {
                     className="h-9 rounded-full px-4 text-xs gap-1.5 bg-[#E91E63] hover:bg-[#D81B60] text-white"
                   >
                     {resetLoading ? (
-                      <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white" />
+                      <span className="animate-pulse">Verifying...</span>
                     ) : (
                       <>
                         <span>Verify Code</span>
@@ -865,7 +865,7 @@ const Login = () => {
                     className="h-9 rounded-full px-4 text-xs gap-1.5 bg-[#E91E63] hover:bg-[#D81B60] text-white"
                   >
                     {resetLoading ? (
-                      <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white" />
+                      <span className="animate-pulse">Updating...</span>
                     ) : (
                       <span>Update Password</span>
                     )}

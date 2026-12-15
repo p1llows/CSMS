@@ -759,7 +759,7 @@ const Settings = () => {
                 className="h-9 rounded-full px-4 text-xs gap-1.5 bg-[#E91E63] hover:bg-[#D81B60] text-white"
               >
                 {savingPwd ? (
-                  <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white" />
+                  <span className="animate-pulse">Updating...</span>
                 ) : (
                   <>
                     <span>Verify &amp; Update</span>

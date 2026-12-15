@@ -12,6 +12,7 @@ import React, { useState, useEffect } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
 
 const StudentDashboard = ({ onNavigate }) => {
   const [dashboardData, setDashboardData] = useState(null);
@@ -43,8 +44,49 @@ const StudentDashboard = ({ onNavigate }) => {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary"></div>
+      <div className="space-y-6">
+        <div className="flex flex-wrap justify-between items-end gap-4">
+          <div className="space-y-2">
+            <Skeleton className="h-3 w-28" />
+            <Skeleton className="h-7 w-48" />
+          </div>
+          <div className="grid grid-cols-2 sm:flex gap-2 w-full sm:w-auto">
+            <Skeleton className="h-8 w-full sm:w-28 rounded-full" />
+            <Skeleton className="h-8 w-full sm:w-32 rounded-full" />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Card key={i} className="rounded-2xl border border-border/60 bg-card">
+              <CardContent className="p-4 sm:p-5 space-y-3">
+                <Skeleton className="h-3.5 w-24" />
+                <Skeleton className="h-8 w-20" />
+                <Skeleton className="h-3 w-28" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+        <Card className="rounded-2xl border border-border/60 bg-card">
+          <CardContent className="p-5 sm:p-6 space-y-3">
+            <div className="flex justify-between">
+              <Skeleton className="h-5 w-44" />
+              <Skeleton className="h-4 w-10" />
+            </div>
+            <Skeleton className="h-2.5 w-full rounded-full" />
+          </CardContent>
+        </Card>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {Array.from({ length: 2 }).map((_, i) => (
+            <Card key={i} className="rounded-2xl border border-border/60 bg-card">
+              <CardContent className="p-5 sm:p-6 space-y-3">
+                <Skeleton className="h-5 w-36 mb-2" />
+                {Array.from({ length: 3 }).map((__, j) => (
+                  <Skeleton key={j} className="h-12 w-full rounded-xl" />
+                ))}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
       </div>
     );
   }

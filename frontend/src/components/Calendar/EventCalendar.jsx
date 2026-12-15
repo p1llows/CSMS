@@ -19,6 +19,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useTerm } from '../../context/TermContext.jsx';
@@ -467,8 +468,19 @@ const EventCalendar = () => {
         <div className="lg:col-span-2">
           <Card className={`${cardClass} overflow-hidden`}>
             {loading ? (
-              <div className="flex items-center justify-center h-64">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+              <div className="p-4 sm:p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <Skeleton className="h-6 w-36" />
+                  <div className="flex gap-2">
+                    <Skeleton className="h-8 w-16 rounded-full" />
+                    <Skeleton className="h-8 w-28 rounded-full" />
+                  </div>
+                </div>
+                <div className="grid grid-cols-7 gap-2">
+                  {Array.from({ length: 35 }).map((_, i) => (
+                    <Skeleton key={i} className="h-12 sm:h-20 rounded-xl" />
+                  ))}
+                </div>
               </div>
             ) : (
               <div>
@@ -781,8 +793,10 @@ const EventCalendar = () => {
           </div>
 
           {loading ? (
-            <div className="flex items-center justify-center h-32">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+            <div className="space-y-3">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} className="h-14 w-full rounded-xl" />
+              ))}
             </div>
           ) : (() => {
             const todayStart = new Date();

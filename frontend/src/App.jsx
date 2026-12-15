@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { BrowserRouter as Router } from 'react-router-dom';
 
 import { Card, CardContent } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
 
 import AnnouncementBanner from './components/Layout/AnnouncementBanner.jsx';
 
@@ -72,8 +73,39 @@ const MainApp = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+      <div className="min-h-screen bg-background flex flex-col lg:flex-row">
+        <div className="hidden lg:flex w-64 shrink-0 border-r border-border/60 bg-card/60 p-4 flex-col gap-6">
+          <div className="flex items-center gap-3 px-2 pt-1">
+            <Skeleton className="h-9 w-9 rounded-xl" />
+            <div className="space-y-1.5 flex-1">
+              <Skeleton className="h-4 w-20" />
+              <Skeleton className="h-3 w-28" />
+            </div>
+          </div>
+          <div className="space-y-2">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <Skeleton key={i} className="h-9 w-full rounded-lg" />
+            ))}
+          </div>
+        </div>
+        <div className="flex-1 flex flex-col min-w-0">
+          <div className="h-14 border-b border-border/60 bg-card/80 px-4 sm:px-8 flex items-center justify-between">
+            <Skeleton className="h-5 w-36" />
+            <Skeleton className="h-7 w-20 rounded-full" />
+          </div>
+          <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto space-y-6">
+            <div className="space-y-2">
+              <Skeleton className="h-3 w-28" />
+              <Skeleton className="h-7 w-56" />
+            </div>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} className="h-28 rounded-2xl" />
+              ))}
+            </div>
+            <Skeleton className="h-44 rounded-2xl" />
+          </div>
+        </div>
       </div>
     );
   }
