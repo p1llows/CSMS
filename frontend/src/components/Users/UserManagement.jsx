@@ -80,6 +80,7 @@ const UserManagement = () => {
   const [showBulkSync, setShowBulkSync] = useState(false);
   const [bulkSyncFile, setBulkSyncFile] = useState(null);
   const [bulkSyncUploading, setBulkSyncUploading] = useState(false);
+  const [bulkSyncProgress, setBulkSyncProgress] = useState('');
   const [bulkSyncError, setBulkSyncError] = useState(null);
   const [bulkSyncResult, setBulkSyncResult] = useState(null);
 
@@ -198,6 +199,7 @@ const UserManagement = () => {
   const resetBulkSync = () => {
     setShowBulkSync(false);
     setBulkSyncFile(null);
+    setBulkSyncProgress('');
     setBulkSyncError(null);
     setBulkSyncResult(null);
   };
@@ -211,18 +213,70 @@ const UserManagement = () => {
       }
       setBulkSyncUploading(true);
       setBulkSyncError(null);
-      const form = new FormData();
-      form.append('file', bulkSyncFile);
-      const res = await axios.post('/api/users/bulk-sync', form, {
-        headers: { 'Content-Type': 'multipart/form-data' }
+      setBulkSyncResult(null);
+      setBulkSyncProgress('Uploading file...');
+
+      const CHUNK_SIZE = 100;
+      let offset = 0;
+      let hasMore = true;
+      const combined = {
+        created: 0,
+        updated: 0,
+        deleted: 0,
+        notDeletedDueToRelations: 0,
+        errors: 0,
+        details: [],
+      };
+
+      while (hasMore) {
+        const form = new FormData();
+        form.append('file', bulkSyncFile);
+        const res = await axios.post(
+          `/api/users/bulk-sync?offset=${offset}&limit=${CHUNK_SIZE}&skipDelete=true`,
+          form,
+          { headers: { 'Content-Type': 'multipart/form-data' } }
+        );
+        const summary = res.data?.summary || res.data || {};
+        combined.created += Number(summary.created || 0);
+        combined.updated += Number(summary.updated || 0);
+        combined.errors += Number(summary.errors || 0);
+        if (Array.isArray(summary.details)) {
+          combined.details.push(...summary.details);
+        }
+
+        const totalRows = Number(summary.totalRows || 0);
+        const processedEnd = Number(summary.processedEnd || offset + CHUNK_SIZE);
+        if (totalRows > 0) {
+          setBulkSyncProgress(`Syncing ${Math.min(processedEnd, totalRows)} of ${totalRows} rows...`);
+        }
+        hasMore = Boolean(summary.hasMore);
+        offset = processedEnd;
+      }
+
+      // Finalize delete pass once all rows are synced
+      setBulkSyncProgress('Cleaning up removed students...');
+      const finalForm = new FormData();
+      finalForm.append('file', bulkSyncFile);
+      const finalRes = await axios.post('/api/users/bulk-sync?offset=0&limit=1&skipDelete=false', finalForm, {
+        headers: { 'Content-Type': 'multipart/form-data' },
       });
-      setBulkSyncResult(res.data?.summary || res.data || null);
+      const finalSummary = finalRes.data?.summary || {};
+      combined.deleted += Number(finalSummary.deleted || 0);
+      combined.notDeletedDueToRelations += Number(finalSummary.notDeletedDueToRelations || 0);
+      if (Array.isArray(finalSummary.details)) {
+        const deleteDetails = finalSummary.details.filter((d) => d.status === 'not_deleted');
+        combined.details.push(...deleteDetails);
+      }
+
+      setBulkSyncResult(combined);
       await fetchUsers();
     } catch (err) {
       console.error('Bulk sync failed', err);
-      setBulkSyncError(err?.response?.data?.error || 'Failed to process bulk sync');
+      const apiErr = err?.response?.data?.error;
+      setBulkSyncError(typeof apiErr === 'string' && apiErr ? apiErr : 'Failed to process bulk sync');
     } finally {
       setBulkSyncUploading(false);
+      setBulkSyncProgress('');
     }
   };
 
@@ -789,6 +843,9 @@ const UserManagement = () => {
           </DialogHeader>
           <form onSubmit={submitBulkSync} className="space-y-4">
             {bulkSyncError && <div className="text-red-600 text-sm">{bulkSyncError}</div>}
+            {bulkSyncUploading && bulkSyncProgress && (
+              <div className="text-xs text-muted-foreground font-medium animate-pulse">{bulkSyncProgress}</div>
+            )}
             <div>
               <Label>Excel or CSV File</Label>
               <Input type="file" accept=".xlsx,.xls,.csv" onChange={onBulkSyncFileChange} />

@@ -82,6 +82,17 @@ function parseStudentUploadRow(raw) {
   return { studentId, email, first_name, last_name, year_level, section };
 }
 
+async function hashPasswordsInBatches(items, rounds = 10, batchSize = 20) {
+  for (let i = 0; i < items.length; i += batchSize) {
+    const batch = items.slice(i, i + batchSize);
+    await Promise.all(
+      batch.map(async (item) => {
+        item.password_hash = await bcrypt.hash(item.studentId, rounds);
+      })
+    );
+  }
+}
+
 // Bulk sync students via Excel/CSV (Admin only)
 router.post('/bulk-sync', authenticateToken, requireAdmin, requireActiveTerm, upload.single('file'), async (req, res) => {
   try {
@@ -92,81 +103,169 @@ router.post('/bulk-sync', authenticateToken, requireAdmin, requireActiveTerm, up
     const rows = readUploadedRows(req.file);
     if (!rows) return res.status(400).json({ error: 'Uploaded workbook is empty' });
 
+    const totalRows = rows.length;
+    const rawOffset = Number.parseInt(req.query.offset, 10);
+    const rawLimit = Number.parseInt(req.query.limit, 10);
+    const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 500) : totalRows;
+    const skipDelete = String(req.query.skipDelete || '').toLowerCase() === 'true';
+    const slice = rows.slice(offset, offset + limit);
+
     const results = {
       created: 0,
       updated: 0,
       deleted: 0,
       notDeletedDueToRelations: 0,
       errors: 0,
-      details: []
+      details: [],
+      totalRows,
+      processedEnd: offset + slice.length,
+      hasMore: offset + slice.length < totalRows,
     };
 
-    const fileStudentIds = new Set();
-    const fileEmails = new Set();
+    const existingUsersRes = await db.query(
+      `SELECT id, LOWER(student_id) AS sid, LOWER(email) AS em FROM users`
+    );
+    const byStudentId = new Map();
+    const byEmail = new Map();
+    for (const u of existingUsersRes.rows) {
+      if (u.sid) byStudentId.set(u.sid, u.id);
+      if (u.em) byEmail.set(u.em, u.id);
+    }
 
-    for (let index = 0; index < rows.length; index++) {
-      const parsed = parseStudentUploadRow(rows[index]);
+    const toUpdate = [];
+    const toInsert = [];
+    const seenIds = new Set();
+    const seenEmails = new Set();
+
+    for (let i = 0; i < slice.length; i++) {
+      const rowNum = offset + i + 2;
+      const parsed = parseStudentUploadRow(slice[i]);
       if (parsed.skip) continue;
       if (parsed.error) {
         results.errors++;
-        results.details.push({ row: index + 2, status: 'error', reason: parsed.error });
+        results.details.push({ row: rowNum, status: 'error', reason: parsed.error });
         continue;
       }
 
-      const { studentId, email, first_name, last_name, year_level, section } = parsed;
-      fileStudentIds.add(studentId);
-      fileEmails.add(email);
+      const idKey = parsed.studentId.toLowerCase();
+      const emailKey = parsed.email.toLowerCase();
+      if (seenIds.has(idKey) || seenEmails.has(emailKey)) {
+        continue;
+      }
+      seenIds.add(idKey);
+      seenEmails.add(emailKey);
 
-      try {
-        const existingRes = await db.query(
-          `SELECT id, role FROM users WHERE student_id = $1 OR email = $2 LIMIT 1`,
-          [studentId, email]
-        );
-        const existing = existingRes.rows[0];
-
-        if (existing) {
-          await db.query(
-            `UPDATE users 
-             SET role = 'student', student_id = $1, email = $2, first_name = $3, last_name = $4,
-                 year_level = $5, section = $6, updated_at = CURRENT_TIMESTAMP
-             WHERE id = $7`,
-            [studentId, email, first_name, last_name, year_level, section, existing.id]
-          );
-          results.updated++;
-          results.details.push({ row: index + 2, status: 'updated', student_id: studentId, email });
-        } else {
-          const password_hash = await bcrypt.hash(studentId, 12);
-          await db.query(
-            `INSERT INTO users (student_id, email, password_hash, first_name, last_name, role, year_level, section)
-             VALUES ($1, $2, $3, $4, $5, 'student', $6, $7)`,
-            [studentId, email, password_hash, first_name, last_name, year_level, section]
-          );
-          results.created++;
-          results.details.push({ row: index + 2, status: 'created', student_id: studentId, email });
-        }
-      } catch (e) {
-        console.error('Bulk sync upsert error at row', index + 2, e);
-        results.errors++;
-        results.details.push({ row: index + 2, status: 'error', reason: e?.message || 'Failed to upsert user' });
+      const existingId = byStudentId.get(idKey) || byEmail.get(emailKey);
+      if (existingId) {
+        toUpdate.push({ ...parsed, id: existingId, rowNum });
+      } else {
+        toInsert.push({ ...parsed, rowNum });
       }
     }
 
-    // Second pass: delete students not present in the uploaded file
-    const existingStudentsRes = await db.query(
-      `SELECT id, student_id, email FROM users WHERE LOWER(role) = 'student'`
-    );
+    // Batch update existing users
+    if (toUpdate.length > 0) {
+      const values = [];
+      const placeholders = toUpdate.map((item, idx) => {
+        const base = idx * 7;
+        values.push(
+          item.id,
+          item.studentId,
+          item.email,
+          item.first_name,
+          item.last_name,
+          item.year_level,
+          item.section
+        );
+        return `($${base + 1}::int, $${base + 2}::varchar, $${base + 3}::varchar, $${base + 4}::varchar, $${base + 5}::varchar, $${base + 6}::int, $${base + 7}::varchar)`;
+      });
 
-    for (const s of existingStudentsRes.rows) {
-      const sid = (s.student_id || '').toString().trim();
-      const em = (s.email || '').toString().trim();
-      const inFile = (sid && fileStudentIds.has(sid)) || (em && fileEmails.has(em));
-      if (inFile) continue;
-      try {
-        await db.query('DELETE FROM users WHERE id = $1', [s.id]);
-        results.deleted++;
-      } catch {
-        results.notDeletedDueToRelations++;
-        results.details.push({ id: s.id, status: 'not_deleted', reason: 'Related records exist' });
+      await db.query(
+        `UPDATE users AS u
+         SET role = 'student',
+             student_id = v.student_id,
+             email = v.email,
+             first_name = v.first_name,
+             last_name = v.last_name,
+             year_level = v.year_level,
+             section = v.section,
+             updated_at = CURRENT_TIMESTAMP
+         FROM (VALUES ${placeholders.join(', ')}) AS v(id, student_id, email, first_name, last_name, year_level, section)
+         WHERE u.id = v.id`,
+        values
+      );
+
+      for (const item of toUpdate) {
+        results.updated++;
+        results.details.push({ row: item.rowNum, status: 'updated', student_id: item.studentId, email: item.email });
+      }
+    }
+
+    // Hash and batch insert new users
+    if (toInsert.length > 0) {
+      await hashPasswordsInBatches(toInsert, 10, 20);
+      const values = [];
+      const placeholders = toInsert.map((item, idx) => {
+        const base = idx * 7;
+        values.push(
+          item.studentId,
+          item.email,
+          item.password_hash,
+          item.first_name,
+          item.last_name,
+          item.year_level,
+          item.section
+        );
+        return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, 'student', $${base + 6}, $${base + 7})`;
+      });
+
+      const insertRes = await db.query(
+        `INSERT INTO users (student_id, email, password_hash, first_name, last_name, role, year_level, section)
+         VALUES ${placeholders.join(', ')}
+         ON CONFLICT DO NOTHING
+         RETURNING email`,
+        values
+      );
+      const insertedEmails = new Set(insertRes.rows.map((r) => String(r.email || '').toLowerCase()));
+      for (const item of toInsert) {
+        if (insertedEmails.has(item.email.toLowerCase())) {
+          results.created++;
+          results.details.push({ row: item.rowNum, status: 'created', student_id: item.studentId, email: item.email });
+        } else {
+          results.errors++;
+          results.details.push({ row: item.rowNum, status: 'error', reason: 'Conflict by email or student ID' });
+        }
+      }
+    }
+
+    // Delete pass only on the final chunk (using all rows in the workbook)
+    if (!skipDelete) {
+      const fileStudentIds = new Set();
+      const fileEmails = new Set();
+      for (const r of rows) {
+        const parsed = parseStudentUploadRow(r);
+        if (!parsed.skip && !parsed.error) {
+          fileStudentIds.add(parsed.studentId.toLowerCase());
+          fileEmails.add(parsed.email.toLowerCase());
+        }
+      }
+
+      const existingStudentsRes = await db.query(
+        `SELECT id, student_id, email FROM users WHERE LOWER(role) = 'student'`
+      );
+      for (const s of existingStudentsRes.rows) {
+        const sid = (s.student_id || '').toString().trim().toLowerCase();
+        const em = (s.email || '').toString().trim().toLowerCase();
+        const inFile = (sid && fileStudentIds.has(sid)) || (em && fileEmails.has(em));
+        if (inFile) continue;
+        try {
+          await db.query('DELETE FROM users WHERE id = $1', [s.id]);
+          results.deleted++;
+        } catch {
+          results.notDeletedDueToRelations++;
+          results.details.push({ id: s.id, status: 'not_deleted', reason: 'Related records exist' });
+        }
       }
     }
 
@@ -638,14 +737,7 @@ router.post('/bulk-upload', authenticateToken, requireAdmin, requireActiveTerm, 
     }
 
     // Hash passwords in parallel batches of 20 (cost 10 is fast & standard)
-    for (let i = 0; i < toInsert.length; i += 20) {
-      const batch = toInsert.slice(i, i + 20);
-      await Promise.all(
-        batch.map(async (item) => {
-          item.password_hash = await bcrypt.hash(item.studentId, 10);
-        })
-      );
-    }
+    await hashPasswordsInBatches(toInsert, 10, 20);
 
     // Batch insert into PostgreSQL
     if (toInsert.length > 0) {
