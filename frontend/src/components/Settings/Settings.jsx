@@ -323,7 +323,7 @@ const Settings = () => {
                   Switch between light, dark, or match your system.
                 </p>
               </div>
-              <div className="inline-flex items-center rounded-full bg-muted p-1">
+              <div className="grid grid-cols-3 w-full sm:w-auto sm:inline-flex items-center rounded-full bg-muted p-1">
                 {[
                   { id: 'light', label: 'Light', icon: Sun },
                   { id: 'dark', label: 'Dark', icon: Moon },
@@ -336,7 +336,7 @@ const Settings = () => {
                       key={opt.id}
                       type="button"
                       onClick={(e) => setTheme(opt.id, e)}
-                      className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors ${active
+                      className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors ${active
                           ? 'bg-card text-foreground shadow-sm'
                           : 'text-muted-foreground hover:text-foreground'
                         }`}
@@ -353,7 +353,7 @@ const Settings = () => {
       </div>
 
       {/* Section: User Account + Profile card */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start pt-6 border-t border-border/60">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 items-start pt-5 sm:pt-6 border-t border-border/60">
         <div>
           <h3 className="text-base font-semibold text-foreground">User Account</h3>
           <p className="text-sm text-muted-foreground mt-1">
@@ -518,7 +518,7 @@ const Settings = () => {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
               <div className="text-xs">
                 {profileError && <span className="text-destructive">{profileError}</span>}
                 {profileSuccess && (
@@ -527,7 +527,7 @@ const Settings = () => {
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 w-full sm:w-auto">
                 {isProfileDirty && (
                   <Button
                     type="button"
@@ -538,7 +538,7 @@ const Settings = () => {
                       setProfileError(null);
                       setProfileSuccess('');
                     }}
-                    className="rounded-full px-4 gap-1.5"
+                    className="rounded-full px-4 gap-1.5 flex-1 sm:flex-initial"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     Reset
@@ -548,7 +548,7 @@ const Settings = () => {
                   onClick={saveProfile}
                   disabled={savingProfile || isArchivedView || !isProfileDirty}
                   size="sm"
-                  className="rounded-full px-5"
+                  className="rounded-full px-5 flex-1 sm:flex-initial"
                 >
                   {savingProfile ? 'Saving...' : 'Update Profile'}
                 </Button>
@@ -559,7 +559,7 @@ const Settings = () => {
       </div>
 
       {/* Section: Login Credentials + Password card */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start pt-6 border-t border-border/60">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 items-start pt-5 sm:pt-6 border-t border-border/60">
         <div>
           <h3 className="text-base font-semibold text-foreground">Login Credentials</h3>
           <p className="text-sm text-muted-foreground mt-1">
@@ -665,7 +665,7 @@ const Settings = () => {
                 )}
               </div>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
               <div className="text-xs">
                 {pwdError && <span className="text-destructive">{pwdError}</span>}
                 {pwdSuccess && (
@@ -674,7 +674,7 @@ const Settings = () => {
                   </span>
                 )}
               </div>
-              <Button onClick={changePassword} disabled={savingPwd || sendingPwdOtp || isArchivedView || !canSubmitPwd} size="sm" className="rounded-full px-5">
+              <Button onClick={changePassword} disabled={savingPwd || sendingPwdOtp || isArchivedView || !canSubmitPwd} size="sm" className="rounded-full px-5 w-full sm:w-auto">
                 {sendingPwdOtp ? 'Sending OTP...' : savingPwd ? 'Updating...' : 'Change Password'}
               </Button>
             </div>
