@@ -208,12 +208,40 @@ function buildOtpEmailHtml({ name, otp, expiresMinutes = 10, logoSrc = '' }) {
 </html>`;
 }
 
+function isResendConfigured() {
+  return Boolean((process.env.RESEND_API_KEY || '').trim());
+}
+
 function isSmtpConfigured() {
   return Boolean(
     process.env.SMTP_HOST &&
     process.env.SMTP_USER &&
     process.env.SMTP_PASS
   );
+}
+
+async function sendViaResendApi({ from, to, replyTo, subject, text, html }) {
+  const apiKey = (process.env.RESEND_API_KEY || '').trim();
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      from,
+      to: Array.isArray(to) ? to : [to],
+      ...(replyTo ? { reply_to: replyTo } : {}),
+      subject,
+      text,
+      html,
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Resend API error (${res.status}): ${errText || res.statusText}`);
+  }
+  return { delivered: true, channel: 'resend-api' };
 }
 
 function createTransporter() {
@@ -239,7 +267,7 @@ async function sendPasswordResetOtpEmail({ to, name, otp, expiresMinutes = 10 })
   const displayName = name || 'there';
   const from = process.env.SMTP_FROM || process.env.SMTP_USER || 'CSMS <no-reply@csms.local>';
 
-  if (!isSmtpConfigured()) {
+  if (!isResendConfigured() && !isSmtpConfigured()) {
     if (process.env.NODE_ENV === 'production') {
       const err = new Error('Email service is not configured. Please contact your administrator.');
       err.statusCode = 503;
@@ -257,20 +285,38 @@ async function sendPasswordResetOtpEmail({ to, name, otp, expiresMinutes = 10 })
     return { delivered: false, channel: 'log' };
   }
 
+  const subject = 'CSMS Password Verification Code';
+  const text = [
+    `Hello ${displayName},`,
+    '',
+    `Your CSMS password verification code is: ${otp}`,
+    `This code will expire in ${expiresMinutes} minutes.`,
+    '',
+    'If you did not request a password change, you can safely ignore this email.',
+  ].join('\n');
+
+  if (isResendConfigured()) {
+    return sendViaResendApi({
+      from,
+      to,
+      subject,
+      text,
+      html: buildOtpEmailHtml({
+        name: displayName,
+        otp,
+        expiresMinutes,
+        logoSrc: '',
+      }),
+    });
+  }
+
   const hasLogo = fs.existsSync(LOGO_PATH);
   const transporter = createTransporter();
   await transporter.sendMail({
     from,
     to,
-    subject: 'CSMS Password Verification Code',
-    text: [
-      `Hello ${displayName},`,
-      '',
-      `Your CSMS password verification code is: ${otp}`,
-      `This code will expire in ${expiresMinutes} minutes.`,
-      '',
-      'If you did not request a password change, you can safely ignore this email.',
-    ].join('\n'),
+    subject,
+    text,
     html: buildOtpEmailHtml({
       name: displayName,
       otp,
@@ -301,7 +347,7 @@ async function sendContactAdminEmail({ to, fromEmail, senderName, studentId, top
   const safeSender = senderName || 'CSMS User';
   const safeId = studentId || 'Not provided';
 
-  if (!isSmtpConfigured()) {
+  if (!isResendConfigured() && !isSmtpConfigured()) {
     if (process.env.NODE_ENV === 'production') {
       const err = new Error('Email service is not configured. Please contact your administrator directly.');
       err.statusCode = 503;
@@ -313,24 +359,19 @@ async function sendContactAdminEmail({ to, fromEmail, senderName, studentId, top
     return { delivered: false, channel: 'log' };
   }
 
-  const transporter = createTransporter();
-  await transporter.sendMail({
-    from,
-    to,
-    replyTo: fromEmail,
-    subject: `[CSMS Support] ${topic} — ${safeSender}`,
-    text: [
-      `New support request from CSMS Login Page`,
-      '',
-      `Topic: ${topic}`,
-      `Name: ${safeSender}`,
-      `Student / School ID: ${safeId}`,
-      `Reply-To Email: ${fromEmail}`,
-      '',
-      'Message:',
-      message,
-    ].join('\n'),
-    html: `
+  const subject = `[CSMS Support] ${topic} — ${safeSender}`;
+  const text = [
+    `New support request from CSMS Login Page`,
+    '',
+    `Topic: ${topic}`,
+    `Name: ${safeSender}`,
+    `Student / School ID: ${safeId}`,
+    `Reply-To Email: ${fromEmail}`,
+    '',
+    'Message:',
+    message,
+  ].join('\n');
+  const html = `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1f2937; max-width: 560px; margin: 0 auto; padding: 20px;">
         <h2 style="margin: 0 0 12px; font-size: 18px; color: #AD1457;">CSMS Support Request</h2>
         <table style="width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 14px;">
@@ -341,7 +382,20 @@ async function sendContactAdminEmail({ to, fromEmail, senderName, studentId, top
         </table>
         <div style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px; font-size: 14px; white-space: pre-wrap;">${escapeHtml(message)}</div>
       </div>
-    `,
+    `;
+
+  if (isResendConfigured()) {
+    return sendViaResendApi({ from, to, replyTo: fromEmail, subject, text, html });
+  }
+
+  const transporter = createTransporter();
+  await transporter.sendMail({
+    from,
+    to,
+    replyTo: fromEmail,
+    subject,
+    text,
+    html,
   });
 
   return { delivered: true, channel: 'smtp' };
