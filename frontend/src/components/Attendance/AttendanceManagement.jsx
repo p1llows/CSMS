@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { Search, Download, FileText, Printer, CheckCircle, XCircle, Eye, CheckSquare, ChevronLeft, ChevronRight, Clock, Check, X, Users } from 'lucide-react';
+import { Search, Download, FileText, Printer, CheckCircle, XCircle, Eye, CheckSquare, ChevronLeft, ChevronRight, Clock, Check, X, Users, Calendar } from 'lucide-react';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -1454,7 +1454,7 @@ const AttendanceManagement = () => {
                     </div>
 
                     {/* All | Missed | Upcoming Pill Tabs */}
-                    <div className="inline-flex items-center rounded-full bg-muted p-1">
+                    <div className="grid grid-cols-3 w-full items-center rounded-full bg-muted p-1">
                       {[
                         { id: 'all', label: 'All' },
                         { id: 'missed', label: 'Missed' },
@@ -1464,7 +1464,7 @@ const AttendanceManagement = () => {
                           key={tab.id}
                           type="button"
                           onClick={() => setMobileStatusTab(tab.id)}
-                          className={`px-3.5 py-1 rounded-full text-xs font-medium transition-colors ${
+                          className={`px-3 py-1.5 rounded-full text-xs font-medium text-center transition-colors ${
                             mobileStatusTab === tab.id
                               ? 'bg-card text-foreground shadow-sm'
                               : 'text-muted-foreground hover:text-foreground'
@@ -1477,9 +1477,34 @@ const AttendanceManagement = () => {
 
                     {/* Event Timeline Cards */}
                     {filteredCards.length === 0 ? (
-                      <Card className={cardClass}>
-                        <div className="py-10 px-4 text-center text-sm text-muted-foreground">
-                          No matching events found.
+                      <Card className="rounded-2xl border border-dashed border-border/80 bg-card/60 shadow-none">
+                        <div className="py-8 px-4 flex flex-col items-center justify-center text-center gap-2.5">
+                          <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center text-muted-foreground">
+                            <Calendar className="w-4 h-4" />
+                          </div>
+                          <div className="space-y-0.5 max-w-xs">
+                            <p className="text-sm font-medium text-foreground">No matching events</p>
+                            <p className="text-xs text-muted-foreground">
+                              {mobileStatusTab !== 'all' || term || eventTypeFilter !== 'all'
+                                ? 'Try clearing your search or switching filters.'
+                                : 'Attendance records for events this term will appear here.'}
+                            </p>
+                          </div>
+                          {(mobileStatusTab !== 'all' || term || eventTypeFilter !== 'all') && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="rounded-full px-3.5 h-7 text-xs mt-0.5"
+                              onClick={() => {
+                                setMobileStatusTab('all');
+                                setSearchTerm('');
+                                setEventTypeFilter('all');
+                              }}
+                            >
+                              Reset Filters
+                            </Button>
+                          )}
                         </div>
                       </Card>
                     ) : (

@@ -21,6 +21,31 @@ import { Label } from '@/components/ui/label';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useTerm } from '../../context/TermContext.jsx';
 
+const EmptySectionCard = ({ icon: Icon, title, description, actionLabel, onAction }) => (
+  <Card className="rounded-2xl border border-dashed border-border/80 bg-card/60 shadow-none">
+    <CardContent className="py-7 px-4 flex flex-col items-center justify-center text-center gap-2.5">
+      <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center text-muted-foreground">
+        <Icon className="w-4 h-4" />
+      </div>
+      <div className="space-y-0.5 max-w-xs">
+        <p className="text-sm font-medium text-foreground">{title}</p>
+        {description && <p className="text-xs text-muted-foreground">{description}</p>}
+      </div>
+      {actionLabel && onAction && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onAction}
+          className="rounded-full px-3.5 h-7 text-xs mt-0.5"
+        >
+          {actionLabel}
+        </Button>
+      )}
+    </CardContent>
+  </Card>
+);
+
 const TaskManagement = () => {
   const { user } = useAuth();
   const { isArchivedView } = useTerm();
@@ -776,7 +801,7 @@ const TaskManagement = () => {
           </Button>
         )}
         {user && role === 'STUDENT' && policies.allow_student_logged_tasks !== false && (
-          <Button onClick={() => setShowLogTaskModal(true)} disabled={isArchivedView} size="sm" className="rounded-full px-4 gap-1.5">
+          <Button onClick={() => setShowLogTaskModal(true)} disabled={isArchivedView} size="sm" className="rounded-full px-4 gap-1.5 w-full sm:w-auto">
             <Plus className="w-3.5 h-3.5" />
             Log Completed Task
           </Button>
@@ -785,13 +810,13 @@ const TaskManagement = () => {
 
       {/* Tabs */}
       <div>
-        <nav className="inline-flex items-center rounded-full bg-muted p-1">
+        <nav className="grid grid-cols-3 w-full sm:w-auto sm:inline-flex items-center rounded-full bg-muted p-1">
           {role === 'STUDENT' ? (
             <>
               <button
                 type="button"
                 onClick={() => setActiveTab('available')}
-                className={`px-3.5 py-1.5 rounded-full font-medium text-xs transition-colors ${
+                className={`px-2 sm:px-3.5 py-1.5 rounded-full font-medium text-xs text-center whitespace-nowrap transition-colors ${
                   activeTab === 'available'
                     ? 'bg-card text-foreground shadow-sm'
                     : 'text-muted-foreground hover:text-foreground'
@@ -817,7 +842,7 @@ const TaskManagement = () => {
                     key="applications-tab"
                     title={titleAttr}
                     onClick={() => setActiveTab('applications')}
-                    className={`px-3.5 py-1.5 rounded-full font-medium text-xs transition-colors ${
+                    className={`px-2 sm:px-3.5 py-1.5 rounded-full font-medium text-xs flex items-center justify-center whitespace-nowrap transition-colors ${
                       activeTab === 'applications'
                         ? 'bg-card text-foreground shadow-sm'
                         : 'text-muted-foreground hover:text-foreground'
@@ -852,7 +877,7 @@ const TaskManagement = () => {
                     key="mytasks-tab"
                     title={titleAttr}
                     onClick={() => setActiveTab('mytasks')}
-                    className={`px-3.5 py-1.5 rounded-full font-medium text-xs transition-colors ${
+                    className={`px-2 sm:px-3.5 py-1.5 rounded-full font-medium text-xs flex items-center justify-center whitespace-nowrap transition-colors ${
                       activeTab === 'mytasks'
                         ? 'bg-card text-foreground shadow-sm'
                         : 'text-muted-foreground hover:text-foreground'
@@ -904,7 +929,7 @@ const TaskManagement = () => {
                     key="applications-admin-tab"
                     title={titleAttr}
                     onClick={() => setActiveTab('applications')}
-                    className={`px-3.5 py-1.5 rounded-full font-medium text-xs transition-colors ${
+                    className={`px-2 sm:px-3.5 py-1.5 rounded-full font-medium text-xs flex items-center justify-center whitespace-nowrap transition-colors ${
                       activeTab === 'applications'
                         ? 'bg-card text-foreground shadow-sm'
                         : 'text-muted-foreground hover:text-foreground'
@@ -938,12 +963,14 @@ const TaskManagement = () => {
               <div className="min-w-0 flex flex-col">
                 <h4 className="text-sm font-semibold text-muted-foreground mb-2">Pending</h4>
                 <div className="space-y-2">
-                   {myApplications.filter(a => a.status === 'pending').length === 0 && (
-                    <Card>
-                      <CardContent className="p-3 sm:p-4 pt-3 sm:pt-4 flex items-center justify-center text-sm text-muted-foreground h-auto sm:min-h-[110px]">
-                        No pending applications
-                      </CardContent>
-                    </Card>
+                  {myApplications.filter(a => a.status === 'pending').length === 0 && (
+                    <EmptySectionCard
+                      icon={Clock}
+                      title="No pending applications"
+                      description="Tasks you apply for will appear here while awaiting review."
+                      actionLabel="Browse Available Tasks"
+                      onAction={() => setActiveTab('available')}
+                    />
                   )}
                   {myApplications.filter(a => a.status === 'pending').map((application) => (
                     <Card key={application.id}>
@@ -978,11 +1005,11 @@ const TaskManagement = () => {
                 <h4 className="text-sm font-semibold text-muted-foreground mb-2">Rejected</h4>
                 <div className="space-y-2">
                   {myApplications.filter(a => a.status === 'rejected').length === 0 && (
-                    <Card>
-                      <CardContent className="p-3 sm:p-4 pt-3 sm:pt-4 flex items-center justify-center text-sm text-muted-foreground h-auto sm:min-h-[110px]">
-                        No rejected applications
-                      </CardContent>
-                    </Card>
+                    <EmptySectionCard
+                      icon={X}
+                      title="No rejected applications"
+                      description="Declined task applications will be listed here."
+                    />
                   )}
                   {myApplications.filter(a => a.status === 'rejected').map((application) => (
                     <Card key={application.id}>
@@ -1011,11 +1038,13 @@ const TaskManagement = () => {
                 <h4 className="text-sm font-semibold text-muted-foreground mb-2">Approved</h4>
                 <div className="space-y-2">
                   {myApplications.filter(a => a.status === 'approved').length === 0 && (
-                    <Card>
-                      <CardContent className="p-3 sm:p-4 pt-3 sm:pt-4 flex items-center justify-center text-sm text-muted-foreground h-auto sm:min-h-[110px]">
-                        No approved tasks
-                      </CardContent>
-                    </Card>
+                    <EmptySectionCard
+                      icon={ClipboardList}
+                      title="No approved tasks"
+                      description="Accepted tasks ready for you to work on will appear here."
+                      actionLabel="Browse Available Tasks"
+                      onAction={() => setActiveTab('available')}
+                    />
                   )}
                   {myApplications.filter(a => a.status === 'approved').map((application) => (
                     <Card key={application.id}>
@@ -1041,11 +1070,11 @@ const TaskManagement = () => {
                 <h4 className="text-sm font-semibold text-muted-foreground mb-2">Completed</h4>
                 <div className="space-y-2">
                   {myApplications.filter(a => a.status === 'completed').length === 0 && (
-                    <Card>
-                      <CardContent className="p-3 sm:p-4 pt-3 sm:pt-4 flex items-center justify-center text-sm text-muted-foreground h-auto sm:min-h-[110px]">
-                        No completed tasks
-                      </CardContent>
-                    </Card>
+                    <EmptySectionCard
+                      icon={CheckCircle}
+                      title="No completed tasks"
+                      description="Finished tasks with credited service hours will appear here."
+                    />
                   )}
                   {myApplications.filter(a => a.status === 'completed').map((application) => (
                     <Card key={application.id}>

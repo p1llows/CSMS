@@ -78,18 +78,18 @@ const StudentDashboard = ({ onNavigate }) => {
           </h2>
         </div>
         {onNavigate && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
             <Button
               variant="outline"
               size="sm"
-              className="rounded-full px-4 border-border/80"
+              className="rounded-full px-4 border-border/80 w-full sm:w-auto"
               onClick={() => onNavigate('attendance')}
             >
               My Attendance
             </Button>
             <Button
               size="sm"
-              className="rounded-full px-4"
+              className="rounded-full px-4 w-full sm:w-auto"
               onClick={() => onNavigate('tasks')}
             >
               Browse Tasks <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
@@ -99,61 +99,61 @@ const StudentDashboard = ({ onNavigate }) => {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <Card className={cardClass}>
-          <CardContent className="p-5">
+          <CardContent className="p-4 sm:p-5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-muted-foreground">Hours Rendered</span>
-              <CheckCircle className="w-4 h-4 text-muted-foreground/70" />
+              <CheckCircle className="w-4 h-4 text-muted-foreground/70 shrink-0" />
             </div>
-            <p className="mt-3 text-3xl font-semibold tracking-tight tabular-nums text-foreground">
+            <p className="mt-2.5 sm:mt-3 text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums text-foreground">
               {rendered}
-              <span className="text-base font-normal text-muted-foreground ml-1">hrs</span>
+              <span className="text-sm sm:text-base font-normal text-muted-foreground ml-1">hrs</span>
             </p>
-            <p className="mt-1 text-xs text-muted-foreground">Approved service hours</p>
+            <p className="mt-1 text-[11px] sm:text-xs text-muted-foreground">Approved service hours</p>
           </CardContent>
         </Card>
 
         <Card className={cardClass}>
-          <CardContent className="p-5">
+          <CardContent className="p-4 sm:p-5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-muted-foreground">Total Absents</span>
-              <AlertCircle className="w-4 h-4 text-muted-foreground/70" />
+              <AlertCircle className="w-4 h-4 text-muted-foreground/70 shrink-0" />
             </div>
-            <p className="mt-3 text-3xl font-semibold tracking-tight tabular-nums text-foreground">
+            <p className="mt-2.5 sm:mt-3 text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums text-foreground">
               {attendanceSummary?.totalAbsents || 0}
             </p>
-            <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+            <p className="mt-1 text-[11px] sm:text-xs text-muted-foreground tabular-nums">
               Attendance rate: {attendanceSummary?.attendanceRate || 0}%
             </p>
           </CardContent>
         </Card>
 
         <Card className={cardClass}>
-          <CardContent className="p-5">
+          <CardContent className="p-4 sm:p-5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-muted-foreground">Penalty Hours</span>
-              <AlertCircle className="w-4 h-4 text-muted-foreground/70" />
+              <AlertCircle className="w-4 h-4 text-muted-foreground/70 shrink-0" />
             </div>
-            <p className="mt-3 text-3xl font-semibold tracking-tight tabular-nums text-foreground">
+            <p className="mt-2.5 sm:mt-3 text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums text-foreground">
               {penalty}
-              <span className="text-base font-normal text-muted-foreground ml-1">hrs</span>
+              <span className="text-sm sm:text-base font-normal text-muted-foreground ml-1">hrs</span>
             </p>
-            <p className="mt-1 text-xs text-muted-foreground">Total required</p>
+            <p className="mt-1 text-[11px] sm:text-xs text-muted-foreground">Total required</p>
           </CardContent>
         </Card>
 
         <Card className={cardClass}>
-          <CardContent className="p-5">
+          <CardContent className="p-4 sm:p-5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-muted-foreground">Remaining Hours</span>
-              <Clock className="w-4 h-4 text-muted-foreground/70" />
+              <Clock className="w-4 h-4 text-muted-foreground/70 shrink-0" />
             </div>
-            <p className="mt-3 text-3xl font-semibold tracking-tight tabular-nums text-foreground">
+            <p className="mt-2.5 sm:mt-3 text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums text-foreground">
               {remaining}
-              <span className="text-base font-normal text-muted-foreground ml-1">hrs</span>
+              <span className="text-sm sm:text-base font-normal text-muted-foreground ml-1">hrs</span>
             </p>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-1 text-[11px] sm:text-xs text-muted-foreground">
               {remaining <= 0 ? 'All cleared' : 'Hours to complete'}
             </p>
           </CardContent>
@@ -274,7 +274,42 @@ const StudentDashboard = ({ onNavigate }) => {
       <Card className={cardClass}>
         <CardContent className="p-5 sm:p-6">
           <h3 className="text-base font-semibold text-foreground mb-4">Recent Attendance</h3>
-          <div className="overflow-x-auto">
+
+          {/* Mobile card list */}
+          <div className="sm:hidden divide-y divide-border/70">
+            {recentAttendanceSorted?.length > 0 ? (
+              recentAttendanceSorted.map((record) => {
+                const norm = (record.status || '').toString().toLowerCase();
+                const isPresent = norm === 'present';
+                const isAbsent = norm === 'absent';
+                const cls = isPresent
+                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                  : isAbsent
+                  ? 'bg-rose-500/15 text-rose-700 dark:text-rose-400'
+                  : 'bg-muted text-muted-foreground';
+                const Icon = isPresent ? CheckCircle : XCircle;
+                const label = isPresent ? 'Present' : isAbsent ? 'Absent' : 'Unknown';
+                return (
+                  <div key={record.id} className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-foreground truncate">{record.event_name}</p>
+                      <p className="text-xs text-muted-foreground tabular-nums mt-0.5">
+                        {record.type} · {new Date(record.event_date).toLocaleDateString()}
+                      </p>
+                    </div>
+                    <span className={`inline-flex items-center px-2.5 py-0.5 text-xs font-medium rounded-full shrink-0 ${cls}`}>
+                      <Icon className="w-3 h-3 mr-1" /> {label}
+                    </span>
+                  </div>
+                );
+              })
+            ) : (
+              <p className="py-6 text-center text-sm text-muted-foreground">No attendance records found</p>
+            )}
+          </div>
+
+          {/* Desktop table */}
+          <div className="hidden sm:block overflow-x-auto">
             <table className="min-w-full divide-y divide-border/70">
               <thead>
                 <tr>

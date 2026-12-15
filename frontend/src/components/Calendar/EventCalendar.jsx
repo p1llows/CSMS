@@ -472,8 +472,8 @@ const EventCalendar = () => {
               </div>
             ) : (
               <div>
-                <div className="flex items-center justify-between gap-2 px-5 sm:px-6 py-4 border-b border-border/60">
-                  <h3 className="text-lg font-semibold tracking-tight text-foreground">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-border/60">
+                  <h3 className="text-base sm:text-lg font-semibold tracking-tight text-foreground">
                     {format(date, 'MMMM yyyy')}
                   </h3>
                   <div className="flex items-center gap-1.5">
@@ -509,7 +509,10 @@ const EventCalendar = () => {
                 <div>
                   <div className="grid grid-cols-7 bg-muted/40 border-b border-border/60 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
                     {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => (
-                      <div key={d} className="text-center py-2.5">{d}</div>
+                      <div key={d} className="text-center py-2 sm:py-2.5">
+                        <span className="sm:hidden">{d[0]}</span>
+                        <span className="hidden sm:inline">{d}</span>
+                      </div>
                     ))}
                   </div>
 
@@ -540,7 +543,7 @@ const EventCalendar = () => {
                                 setShowEventModal(true);
                               }
                             }}
-                            className={`relative p-2.5 min-h-[96px] cursor-pointer transition-colors ${
+                            className={`relative p-1.5 sm:p-2.5 min-h-[54px] sm:min-h-[96px] cursor-pointer transition-colors ${
                               inMonth ? 'bg-card' : 'bg-muted/25'
                             } ${
                               isSelected ? 'bg-primary/[0.04]' : 'hover:bg-muted/40'
@@ -549,10 +552,10 @@ const EventCalendar = () => {
                             {isSelected && (
                               <span
                                 aria-hidden="true"
-                                className="pointer-events-none absolute inset-1 rounded-xl ring-1 ring-primary/60"
+                                className="pointer-events-none absolute inset-0.5 sm:inset-1 rounded-lg sm:rounded-xl ring-1 ring-primary/60"
                               />
                             )}
-                            <div className="flex items-center justify-between text-xs mb-1.5">
+                            <div className="flex items-center justify-center sm:justify-between text-xs mb-1 sm:mb-1.5">
                               <span
                                 className={`inline-flex items-center justify-center w-6 h-6 rounded-full tabular-nums text-xs ${
                                   isToday
@@ -565,10 +568,20 @@ const EventCalendar = () => {
                                 {format(dayDate, 'd')}
                               </span>
                               {dayEvents.length > 0 && (
-                                <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                                <span className="hidden sm:inline-block h-1.5 w-1.5 rounded-full bg-primary" />
                               )}
                             </div>
-                            <div className="space-y-1">
+                            {dayEvents.length > 0 && (
+                              <div className="flex sm:hidden items-center justify-center gap-0.5 pt-0.5">
+                                {dayEvents.slice(0, 3).map((ev) => (
+                                  <span key={ev.id} className="h-1.5 w-1.5 rounded-full bg-primary" />
+                                ))}
+                                {dayEvents.length > 3 && (
+                                  <span className="text-[9px] font-semibold text-primary leading-none">+</span>
+                                )}
+                              </div>
+                            )}
+                            <div className="hidden sm:block space-y-1">
                               {dayEvents.slice(0, 3).map(ev => (
                                 <button
                                   key={ev.id}
@@ -716,15 +729,15 @@ const EventCalendar = () => {
 
       <Card className={cardClass}>
         <CardContent className="p-5 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
             <div className="flex items-center gap-2">
               <h3 className="text-base font-semibold text-foreground">All Events</h3>
               {events?.length > 0 && (
                 <span className="text-xs text-muted-foreground tabular-nums">({events.length})</span>
               )}
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center rounded-full bg-muted p-1">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 w-full sm:w-auto">
+              <div className="grid grid-cols-3 sm:inline-flex items-center rounded-full bg-muted p-1 w-full sm:w-auto">
                 {[
                   { id: 'all', label: 'All' },
                   { id: 'upcoming', label: 'Upcoming' },
@@ -734,7 +747,7 @@ const EventCalendar = () => {
                     key={tab.id}
                     type="button"
                     onClick={() => setAllEventsStatus(tab.id)}
-                    className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
+                    className={`px-3 py-1 rounded-full text-xs font-medium text-center transition-colors ${
                       allEventsStatus === tab.id
                         ? 'bg-card text-foreground shadow-sm'
                         : 'text-muted-foreground hover:text-foreground'
@@ -744,7 +757,7 @@ const EventCalendar = () => {
                   </button>
                 ))}
               </div>
-              <div className="inline-flex items-center rounded-full bg-muted p-1">
+              <div className="grid grid-cols-3 sm:inline-flex items-center rounded-full bg-muted p-1 w-full sm:w-auto">
                 {[
                   { id: 'all', label: 'All Types' },
                   { id: 'FRC', label: 'FRC' },
@@ -754,7 +767,7 @@ const EventCalendar = () => {
                     key={tab.id}
                     type="button"
                     onClick={() => setAllEventsType(tab.id)}
-                    className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
+                    className={`px-3 py-1 rounded-full text-xs font-medium text-center transition-colors ${
                       allEventsType === tab.id
                         ? 'bg-card text-foreground shadow-sm'
                         : 'text-muted-foreground hover:text-foreground'
@@ -787,19 +800,110 @@ const EventCalendar = () => {
               .sort((a, b) => parseLocalDate(b.event_date) - parseLocalDate(a.event_date));
 
             if (filteredAllEvents.length === 0) {
+              const hasActiveFilter = allEventsStatus !== 'all' || allEventsType !== 'all';
               return (
-                <div className="py-10 text-center space-y-2">
+                <div className="py-10 text-center space-y-2.5">
                   <Calendar className="w-8 h-8 text-muted-foreground/40 mx-auto" />
                   <p className="text-sm font-medium text-foreground">No matching events</p>
                   <p className="text-xs text-muted-foreground">
-                    Try switching filters or schedule a new event.
+                    {user?.role === 'STUDENT'
+                      ? 'Try switching filters or check back later for new events.'
+                      : 'Try switching filters or schedule a new event.'}
                   </p>
+                  {hasActiveFilter && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="rounded-full px-4 mt-1"
+                      onClick={() => { setAllEventsStatus('all'); setAllEventsType('all'); }}
+                    >
+                      Reset Filters
+                    </Button>
+                  )}
                 </div>
               );
             }
 
             return (
-              <div className="overflow-x-auto">
+              <>
+                {/* Mobile card list */}
+                <div className="sm:hidden divide-y divide-border/60">
+                  {filteredAllEvents.map((e) => {
+                    const evDate = parseLocalDate(e.event_date);
+                    const isUpcoming = evDate >= todayStart;
+                    return (
+                      <div
+                        key={e.id}
+                        onClick={() => setDate(evDate)}
+                        className="py-3.5 first:pt-0 last:pb-0 space-y-1.5 cursor-pointer"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-foreground">{e.name}</p>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-muted text-muted-foreground">
+                                {e.type}
+                              </span>
+                              {e.is_mandatory === false ? (
+                                <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium tabular-nums">
+                                  {Number(e.deduction_hours || 0) > 0 ? `-${e.deduction_hours}h` : 'Optional'}
+                                </span>
+                              ) : Number(e.penalty_hours || 0) > 0 && (
+                                <span className="text-[11px] text-rose-600 dark:text-rose-400 font-medium tabular-nums">
+                                  {e.penalty_hours}h{e.is_multi_session && e.allow_half_credit ? ' · ½' : ''}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <span
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${
+                              isUpcoming
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                                : 'bg-muted text-muted-foreground'
+                            }`}
+                          >
+                            {isUpcoming ? 'Upcoming' : 'Past'}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+                            <span>{format(evDate, 'MMM dd, yyyy')}{e.start_time ? ` · ${e.start_time}${e.end_time ? `–${e.end_time}` : ''}` : ''}</span>
+                            {e.location && <span className="truncate">{e.location}</span>}
+                          </div>
+                          {user?.role !== 'STUDENT' && (
+                            <div className="inline-flex items-center gap-1" onClick={(ev) => ev.stopPropagation()}>
+                              <button
+                                type="button"
+                                disabled={isArchivedView}
+                                onClick={() => {
+                                  setEditingEvent(e);
+                                  setShowEventModal(true);
+                                }}
+                                className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-muted transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                                aria-label="Edit event"
+                              >
+                                <Edit className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isArchivedView}
+                                onClick={() => { setEventToDelete(e); setShowDelete(true); }}
+                                className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                                aria-label="Delete event"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop table */}
+                <div className="hidden sm:block overflow-x-auto">
                 <table className="min-w-full divide-y divide-border/70">
                   <thead>
                     <tr>
@@ -906,7 +1010,8 @@ const EventCalendar = () => {
                     })}
                   </tbody>
                 </table>
-              </div>
+                </div>
+              </>
             );
           })()}
         </CardContent>

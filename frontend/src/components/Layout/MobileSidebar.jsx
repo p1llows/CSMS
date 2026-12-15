@@ -18,14 +18,32 @@ import {
 import React, { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 
 import { useAuth } from '../../context/AuthContext.jsx';
+import { useTerm } from '../../context/TermContext.jsx';
 import { cn } from '../../lib/utils';
 import ThemeToggle from './ThemeToggle.jsx';
 
+const MOBILE_TAB_TITLES = {
+  dashboard: 'Dashboard',
+  events: 'Events & Calendar',
+  calendar: 'Events & Calendar',
+  attendance: 'Attendance',
+  users: 'User Management',
+  students: 'User Management',
+  tasks: 'Tasks',
+  analytics: 'Analytics',
+  'activity-logs': 'Activity Logs',
+  policies: 'Policies & Defaults',
+  announcements: 'Announcements',
+  'exports-term': 'Exports & Term',
+  settings: 'Settings',
+};
+
 const MobileSidebar = ({ activeTab, setActiveTab }) => {
   const { user, logout } = useAuth();
+  const { selectedTerm } = useTerm();
   const [isOpen, setIsOpen] = useState(false);
   const [taskBadge, setTaskBadge] = useState(0);
   const SEEN_KEY = 'task_seen_student_apps_v2';
@@ -158,18 +176,30 @@ const MobileSidebar = ({ activeTab, setActiveTab }) => {
   return (
     <>
       {/* Mobile Header */}
-      <div className="lg:hidden bg-card/90 backdrop-blur-md shadow-sm border-b border-border px-4 py-2.5 flex items-center justify-between sticky top-0 z-20">
-        <div className="flex items-center space-x-2.5">
-          <img src="/logo.png" alt="CSMS Logo" className="h-9 w-9 object-contain" />
-          <h1 className="text-base font-bold tracking-tight text-foreground">CSMS</h1>
+      <div className="lg:hidden bg-card/90 backdrop-blur-md shadow-sm border-b border-border px-4 py-2.5 flex items-center justify-between gap-2 sticky top-0 z-20">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <img src="/logo.png" alt="CSMS Logo" className="h-9 w-9 object-contain shrink-0" />
+          <div className="min-w-0">
+            <h1 className="text-sm font-bold tracking-tight text-foreground truncate">
+              {MOBILE_TAB_TITLES[activeTab] || 'CSMS'}
+            </h1>
+            {selectedTerm?.year && (
+              <p className="text-[11px] text-muted-foreground truncate">
+                AY {selectedTerm.year}{selectedTerm.term ? ` · ${selectedTerm.term}` : ''}
+              </p>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           <ThemeToggle className="h-9 w-9 rounded-lg" />
           <Sheet open={isOpen} onOpenChange={setIsOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Open menu">
+              <Button variant="ghost" size="icon" aria-label="Open menu" className="relative">
                 <Menu className="w-5 h-5" />
+                {taskBadge > 0 && (
+                  <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-primary ring-2 ring-card" />
+                )}
               </Button>
             </SheetTrigger>
           <SheetContent side="left" className="p-0 w-72 bg-gradient-to-b from-[#E91E63] to-[#C2185B] text-white border-r border-[#C2185B]">
@@ -178,6 +208,9 @@ const MobileSidebar = ({ activeTab, setActiveTab }) => {
                 <img src="/logo.png" alt="CSMS Logo" className="h-10 w-10 object-contain shrink-0" />
                 <span>CSMS</span>
               </SheetTitle>
+              <SheetDescription className="sr-only">
+                Navigation menu for CSMS
+              </SheetDescription>
             </SheetHeader>
 
             {/* User Info */}
