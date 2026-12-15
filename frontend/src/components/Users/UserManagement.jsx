@@ -72,6 +72,7 @@ const UserManagement = () => {
   const [showBulk, setShowBulk] = useState(false);
   const [bulkFile, setBulkFile] = useState(null);
   const [bulkUploading, setBulkUploading] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState('');
   const [bulkError, setBulkError] = useState(null);
   const [bulkResult, setBulkResult] = useState(null);
 
@@ -126,6 +127,7 @@ const UserManagement = () => {
   const resetBulk = () => {
     setShowBulk(false);
     setBulkFile(null);
+    setBulkProgress('');
     setBulkError(null);
     setBulkResult(null);
   };
@@ -139,18 +141,51 @@ const UserManagement = () => {
       }
       setBulkUploading(true);
       setBulkError(null);
-      const form = new FormData();
-      form.append('file', bulkFile);
-      const res = await axios.post('/api/users/bulk-upload', form, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
-      setBulkResult(res.data?.summary || res.data || null);
+      setBulkResult(null);
+      setBulkProgress('Uploading file...');
+
+      const CHUNK_SIZE = 100;
+      let offset = 0;
+      let hasMore = true;
+      const combined = {
+        created: 0,
+        skippedDuplicates: 0,
+        errors: 0,
+        details: [],
+      };
+
+      while (hasMore) {
+        const form = new FormData();
+        form.append('file', bulkFile);
+        const res = await axios.post(`/api/users/bulk-upload?offset=${offset}&limit=${CHUNK_SIZE}`, form, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        const summary = res.data?.summary || res.data || {};
+        combined.created += Number(summary.created || 0);
+        combined.skippedDuplicates += Number(summary.skippedDuplicates || 0);
+        combined.errors += Number(summary.errors || 0);
+        if (Array.isArray(summary.details)) {
+          combined.details.push(...summary.details);
+        }
+
+        const totalRows = Number(summary.totalRows || 0);
+        const processedEnd = Number(summary.processedEnd || offset + CHUNK_SIZE);
+        if (totalRows > 0) {
+          setBulkProgress(`Processed ${Math.min(processedEnd, totalRows)} of ${totalRows} rows...`);
+        }
+        hasMore = Boolean(summary.hasMore);
+        offset = processedEnd;
+      }
+
+      setBulkResult(combined);
       await fetchUsers();
     } catch (err) {
       console.error('Bulk upload failed', err);
-      setBulkError(err?.response?.data?.error || 'Failed to process bulk upload');
+      const apiErr = err?.response?.data?.error;
+      setBulkError(typeof apiErr === 'string' && apiErr ? apiErr : 'Failed to process bulk upload');
     } finally {
       setBulkUploading(false);
+      setBulkProgress('');
     }
   };
 
@@ -818,6 +853,9 @@ const UserManagement = () => {
           </DialogHeader>
           <form onSubmit={submitBulk} className="space-y-4">
             {bulkError && <div className="text-red-600 text-sm">{bulkError}</div>}
+            {bulkUploading && bulkProgress && (
+              <div className="text-xs text-muted-foreground font-medium animate-pulse">{bulkProgress}</div>
+            )}
             <div>
               <Label>Excel or CSV File</Label>
               <Input type="file" accept=".xlsx,.xls,.csv" onChange={onBulkFileChange} />

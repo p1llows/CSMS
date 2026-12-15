@@ -590,48 +590,97 @@ router.post('/bulk-upload', authenticateToken, requireAdmin, requireActiveTerm, 
     const rows = readUploadedRows(req.file);
     if (!rows) return res.status(400).json({ error: 'Uploaded workbook is empty' });
 
+    const totalRows = rows.length;
+    const rawOffset = Number.parseInt(req.query.offset, 10);
+    const rawLimit = Number.parseInt(req.query.limit, 10);
+    const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 500) : totalRows;
+    const slice = rows.slice(offset, offset + limit);
+
     const results = {
       created: 0,
       skippedDuplicates: 0,
       errors: 0,
-      details: []
+      details: [],
+      totalRows,
+      processedEnd: offset + slice.length,
+      hasMore: offset + slice.length < totalRows,
     };
 
-    for (let index = 0; index < rows.length; index++) {
-      const parsed = parseStudentUploadRow(rows[index]);
+    const existingRes = await db.query(
+      `SELECT LOWER(email) AS email, LOWER(student_id) AS student_id FROM users`
+    );
+    const existingEmails = new Set(existingRes.rows.map((r) => r.email).filter(Boolean));
+    const existingIds = new Set(existingRes.rows.map((r) => r.student_id).filter(Boolean));
+
+    const toInsert = [];
+    for (let i = 0; i < slice.length; i++) {
+      const rowNum = offset + i + 2;
+      const parsed = parseStudentUploadRow(slice[i]);
       if (parsed.skip) continue;
       if (parsed.error) {
         results.errors++;
-        results.details.push({ row: index + 2, status: 'error', reason: parsed.error });
+        results.details.push({ row: rowNum, status: 'error', reason: parsed.error });
         continue;
       }
 
-      const { studentId, email, first_name, last_name, year_level, section } = parsed;
+      const emailKey = parsed.email.toLowerCase();
+      const idKey = parsed.studentId.toLowerCase();
+      if (existingEmails.has(emailKey) || existingIds.has(idKey)) {
+        results.skippedDuplicates++;
+        results.details.push({ row: rowNum, status: 'skipped', reason: 'Duplicate by email or student ID' });
+        continue;
+      }
 
-      try {
-        const existingRes = await db.query(
-          `SELECT id FROM users WHERE email = $1 OR student_id = $2 LIMIT 1`,
-          [email, studentId]
+      existingEmails.add(emailKey);
+      existingIds.add(idKey);
+      toInsert.push({ ...parsed, rowNum });
+    }
+
+    // Hash passwords in parallel batches of 20 (cost 10 is fast & standard)
+    for (let i = 0; i < toInsert.length; i += 20) {
+      const batch = toInsert.slice(i, i + 20);
+      await Promise.all(
+        batch.map(async (item) => {
+          item.password_hash = await bcrypt.hash(item.studentId, 10);
+        })
+      );
+    }
+
+    // Batch insert into PostgreSQL
+    if (toInsert.length > 0) {
+      const values = [];
+      const placeholders = toInsert.map((item, idx) => {
+        const base = idx * 7;
+        values.push(
+          item.studentId,
+          item.email,
+          item.password_hash,
+          item.first_name,
+          item.last_name,
+          item.year_level,
+          item.section
         );
-        if (existingRes.rows.length > 0) {
+        return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, 'student', $${base + 6}, $${base + 7})`;
+      });
+
+      const insertRes = await db.query(
+        `INSERT INTO users (student_id, email, password_hash, first_name, last_name, role, year_level, section)
+         VALUES ${placeholders.join(', ')}
+         ON CONFLICT DO NOTHING
+         RETURNING student_id, email`,
+        values
+      );
+
+      const insertedEmails = new Set(insertRes.rows.map((r) => String(r.email || '').toLowerCase()));
+      for (const item of toInsert) {
+        if (insertedEmails.has(item.email.toLowerCase())) {
+          results.created++;
+          results.details.push({ row: item.rowNum, status: 'created', student_id: item.studentId, email: item.email });
+        } else {
           results.skippedDuplicates++;
-          results.details.push({ row: index + 2, status: 'skipped', reason: 'Duplicate by email or student ID' });
-          continue;
+          results.details.push({ row: item.rowNum, status: 'skipped', reason: 'Duplicate by email or student ID' });
         }
-
-        const password_hash = await bcrypt.hash(studentId, 12);
-        await db.query(
-          `INSERT INTO users (student_id, email, password_hash, first_name, last_name, role, year_level, section)
-           VALUES ($1, $2, $3, $4, $5, 'student', $6, $7)`,
-          [studentId, email, password_hash, first_name, last_name, year_level, section]
-        );
-
-        results.created++;
-        results.details.push({ row: index + 2, status: 'created', student_id: studentId, email });
-      } catch (e) {
-        console.error('Bulk create error at row', index + 2, e);
-        results.errors++;
-        results.details.push({ row: index + 2, status: 'error', reason: e?.message || 'Failed to create user' });
       }
     }
 
