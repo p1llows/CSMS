@@ -22,8 +22,8 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { useTerm } from '../../context/TermContext.jsx';
 
 const EmptySectionCard = ({ icon: Icon, title, description, actionLabel, onAction }) => (
-  <Card className="rounded-2xl border border-dashed border-border/80 bg-card/60 shadow-none">
-    <CardContent className="py-7 px-4 flex flex-col items-center justify-center text-center gap-2.5">
+  <Card className="rounded-2xl border border-dashed border-border/80 bg-card/60 shadow-none h-full">
+    <CardContent className="py-7 px-4 min-h-[188px] flex flex-col items-center justify-center text-center gap-2.5">
       <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center text-muted-foreground">
         <Icon className="w-4 h-4" />
       </div>
@@ -962,7 +962,7 @@ const TaskManagement = () => {
             <div className="col-span-full grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className="min-w-0 flex flex-col">
                 <h4 className="text-sm font-semibold text-muted-foreground mb-2">Pending</h4>
-                <div className="space-y-2">
+                <div className="space-y-2 flex-1 flex flex-col">
                   {myApplications.filter(a => a.status === 'pending').length === 0 && (
                     <EmptySectionCard
                       icon={Clock}
@@ -1003,7 +1003,7 @@ const TaskManagement = () => {
               </div>
               <div className="min-w-0 flex flex-col">
                 <h4 className="text-sm font-semibold text-muted-foreground mb-2">Rejected</h4>
-                <div className="space-y-2">
+                <div className="space-y-2 flex-1 flex flex-col">
                   {myApplications.filter(a => a.status === 'rejected').length === 0 && (
                     <EmptySectionCard
                       icon={X}
@@ -1036,7 +1036,7 @@ const TaskManagement = () => {
             <div className="col-span-full grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className="min-w-0 flex flex-col">
                 <h4 className="text-sm font-semibold text-muted-foreground mb-2">Approved</h4>
-                <div className="space-y-2">
+                <div className="space-y-2 flex-1 flex flex-col">
                   {myApplications.filter(a => a.status === 'approved').length === 0 && (
                     <EmptySectionCard
                       icon={ClipboardList}
@@ -1068,7 +1068,7 @@ const TaskManagement = () => {
               </div>
               <div className="min-w-0 flex flex-col">
                 <h4 className="text-sm font-semibold text-muted-foreground mb-2">Completed</h4>
-                <div className="space-y-2">
+                <div className="space-y-2 flex-1 flex flex-col">
                   {myApplications.filter(a => a.status === 'completed').length === 0 && (
                     <EmptySectionCard
                       icon={CheckCircle}
