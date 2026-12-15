@@ -73,6 +73,23 @@
     border-color: hsl(var(--border));
   }
 
+  html {
+    font-size: 16px;
+  }
+
+  /* Match 90% zoom proportions at 100% zoom on standard laptop/desktop viewports */
+  @media (min-width: 1024px) and (max-width: 1599px) {
+    html {
+      font-size: 14.4px;
+    }
+  }
+
+  @media (min-width: 1600px) and (max-height: 850px) {
+    html {
+      font-size: 14.4px;
+    }
+  }
+
   html,
   body {
     background-color: hsl(var(--background));
