@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { Monitor, Moon, Sun, Check, Mail, ArrowRight, Eye, EyeOff, RotateCcw, Hash, GraduationCap, ShieldCheck, Copy } from 'lucide-react';
+import { Monitor, Moon, Sun, Check, X, Mail, ArrowRight, Eye, EyeOff, RotateCcw, Hash, GraduationCap, ShieldCheck, Copy } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -623,7 +623,13 @@ const Settings = () => {
                 <div className="relative">
                   <Input
                     type={showPwd.confirm ? 'text' : 'password'}
-                    className="rounded-xl pr-9"
+                    className={`rounded-xl pr-9 ${
+                      pwd.confirm.length > 0
+                        ? isPwdMatch
+                          ? 'border-emerald-500 focus-visible:ring-emerald-500/20'
+                          : 'border-destructive focus-visible:ring-destructive/20'
+                        : ''
+                    }`}
                     value={pwd.confirm}
                     onChange={(e) => {
                       setPwd((p) => ({ ...p, confirm: e.target.value }));
@@ -648,9 +654,15 @@ const Settings = () => {
                 <span className={`inline-flex items-center gap-1 ${isPwdLengthValid ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-muted-foreground'}`}>
                   <Check className="w-3.5 h-3.5" /> At least 8 characters
                 </span>
-                <span className={`inline-flex items-center gap-1 ${isPwdMatch ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-muted-foreground'}`}>
-                  <Check className="w-3.5 h-3.5" /> Passwords match
-                </span>
+                {pwd.confirm.length > 0 && !isPwdMatch ? (
+                  <span className="inline-flex items-center gap-1 text-destructive font-medium">
+                    <X className="w-3.5 h-3.5" /> Passwords do not match
+                  </span>
+                ) : (
+                  <span className={`inline-flex items-center gap-1 ${isPwdMatch ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-muted-foreground'}`}>
+                    <Check className="w-3.5 h-3.5" /> Passwords match
+                  </span>
+                )}
               </div>
             )}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
