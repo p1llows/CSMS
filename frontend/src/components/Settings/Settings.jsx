@@ -426,7 +426,7 @@ const Settings = () => {
                       if (profileSuccess) setProfileSuccess('');
                       if (profileError) setProfileError(null);
                     }}
-                    placeholder="First name"
+                    placeholder="Enter first name"
                   />
                 </div>
                 <div>
@@ -439,7 +439,7 @@ const Settings = () => {
                       if (profileSuccess) setProfileSuccess('');
                       if (profileError) setProfileError(null);
                     }}
-                    placeholder="Middle name (optional)"
+                    placeholder="Enter middle name (optional)"
                   />
                 </div>
                 <div>
@@ -452,7 +452,7 @@ const Settings = () => {
                       if (profileSuccess) setProfileSuccess('');
                       if (profileError) setProfileError(null);
                     }}
-                    placeholder="Last name"
+                    placeholder="Enter last name"
                   />
                 </div>
               </div>
@@ -467,7 +467,7 @@ const Settings = () => {
                     if (profileSuccess) setProfileSuccess('');
                     if (profileError) setProfileError(null);
                   }}
-                  placeholder="name@example.com"
+                  placeholder="Enter email address"
                 />
               </div>
               <div>
@@ -481,7 +481,7 @@ const Settings = () => {
                     if (profileSuccess) setProfileSuccess('');
                     if (profileError) setProfileError(null);
                   }}
-                  placeholder="e.g. 0917 123 4567"
+                  placeholder="09XX XXX XXXX"
                 />
               </div>
               <div>
@@ -513,7 +513,7 @@ const Settings = () => {
                     if (profileSuccess) setProfileSuccess('');
                     if (profileError) setProfileError(null);
                   }}
-                  placeholder="Street, Barangay, City / Municipality"
+                  placeholder="Barangay, Municipality, Province"
                 />
               </div>
             </div>
