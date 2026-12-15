@@ -293,8 +293,63 @@ async function sendPasswordResetOtpEmail({ to, name, otp, expiresMinutes = 10 })
   return { delivered: true, channel: 'smtp' };
 }
 
+/**
+ * Send a support request from the Login "Contact Administrator" modal.
+ */
+async function sendContactAdminEmail({ to, fromEmail, senderName, studentId, topic, message }) {
+  const from = process.env.SMTP_FROM || process.env.SMTP_USER || 'CSMS <no-reply@csms.local>';
+  const safeSender = senderName || 'CSMS User';
+  const safeId = studentId || 'Not provided';
+
+  if (!isSmtpConfigured()) {
+    if (process.env.NODE_ENV === 'production') {
+      const err = new Error('Email service is not configured. Please contact your administrator directly.');
+      err.statusCode = 503;
+      throw err;
+    }
+
+    const line = `[${new Date().toISOString()}] [DEV CONTACT-ADMIN] to=${to} from=${fromEmail} name="${safeSender}" id="${safeId}" topic="${topic}" message="${message}"`;
+    console.log(`\n${line}\n`);
+    return { delivered: false, channel: 'log' };
+  }
+
+  const transporter = createTransporter();
+  await transporter.sendMail({
+    from,
+    to,
+    replyTo: fromEmail,
+    subject: `[CSMS Support] ${topic} — ${safeSender}`,
+    text: [
+      `New support request from CSMS Login Page`,
+      '',
+      `Topic: ${topic}`,
+      `Name: ${safeSender}`,
+      `Student / School ID: ${safeId}`,
+      `Reply-To Email: ${fromEmail}`,
+      '',
+      'Message:',
+      message,
+    ].join('\n'),
+    html: `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1f2937; max-width: 560px; margin: 0 auto; padding: 20px;">
+        <h2 style="margin: 0 0 12px; font-size: 18px; color: #AD1457;">CSMS Support Request</h2>
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 14px;">
+          <tr><td style="padding: 6px 0; color: #6b7280; width: 140px;">Issue Type</td><td style="padding: 6px 0; font-weight: 600;">${escapeHtml(topic)}</td></tr>
+          <tr><td style="padding: 6px 0; color: #6b7280;">Name</td><td style="padding: 6px 0;">${escapeHtml(safeSender)}</td></tr>
+          <tr><td style="padding: 6px 0; color: #6b7280;">Student / School ID</td><td style="padding: 6px 0;">${escapeHtml(safeId)}</td></tr>
+          <tr><td style="padding: 6px 0; color: #6b7280;">Reply-To Email</td><td style="padding: 6px 0;"><a href="mailto:${escapeHtml(fromEmail)}" style="color: #E91E63;">${escapeHtml(fromEmail)}</a></td></tr>
+        </table>
+        <div style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px; font-size: 14px; white-space: pre-wrap;">${escapeHtml(message)}</div>
+      </div>
+    `,
+  });
+
+  return { delivered: true, channel: 'smtp' };
+}
+
 module.exports = {
   isSmtpConfigured,
   buildOtpEmailHtml,
   sendPasswordResetOtpEmail,
+  sendContactAdminEmail,
 };

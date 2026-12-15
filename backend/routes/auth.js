@@ -2,16 +2,43 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { z } = require('zod');
+const rateLimit = require('express-rate-limit');
 const db = require('../config/database');
 const { loginSchema, userCreateSchema } = require('../utils/validation');
 const { authenticateToken } = require('../middleware/auth');
 const { getAdvisedSections } = require('../utils/adviserSections');
+const { sendContactAdminEmail } = require('../utils/mailer');
 const {
   verifyOtpForEmail,
   issueOtpForUser,
 } = require('../utils/passwordResetOtp');
 
 const router = express.Router();
+
+const contactAdminLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many support requests. Please try again in 15 minutes.' },
+});
+
+const contactAdminSchema = z.object({
+  name: z.string().trim().min(1, 'Name is required').max(120),
+  studentId: z.string().trim().max(40).optional().default(''),
+  email: z.string().trim().email('Please enter a valid email address').max(255),
+  topic: z.enum(['Account Access', 'Password Reset', 'Missing Account', 'Other']).default('Account Access'),
+  message: z.string().trim().min(5, 'Please enter a brief message (at least 5 characters)').max(2000),
+});
+
+async function resolveAdminContactEmail() {
+  const envEmail = (process.env.ADMIN_CONTACT_EMAIL || '').trim();
+  if (envEmail) return envEmail;
+  const res = await db.query(
+    `SELECT email FROM users WHERE LOWER(role) = 'admin' AND email IS NOT NULL ORDER BY id ASC LIMIT 1`
+  );
+  return res.rows[0]?.email || null;
+}
 
 // Login
 router.post('/login', async (req, res) => {
@@ -247,6 +274,55 @@ router.post('/forgot-password/reset', async (req, res) => {
   } catch (error) {
     console.error('Reset password error:', error);
     res.status(500).json({ error: 'Failed to reset password' });
+  }
+});
+
+// GET /api/auth/contact-info
+router.get('/contact-info', async (req, res) => {
+  if (process.env.ENABLE_CONTACT_ADMIN !== 'true') {
+    return res.status(404).json({ error: 'Not found' });
+  }
+  try {
+    const adminEmail = await resolveAdminContactEmail();
+    return res.json({ adminEmail });
+  } catch (error) {
+    console.error('Get contact info error:', error);
+    return res.json({ adminEmail: null });
+  }
+});
+
+// POST /api/auth/contact-admin
+router.post('/contact-admin', contactAdminLimiter, async (req, res) => {
+  if (process.env.ENABLE_CONTACT_ADMIN !== 'true') {
+    return res.status(404).json({ error: 'Not found' });
+  }
+  try {
+    const parsed = contactAdminSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || 'Invalid support request' });
+    }
+
+    const adminEmail = await resolveAdminContactEmail();
+    if (!adminEmail) {
+      return res.status(503).json({ error: 'Administrator contact email is not configured yet.' });
+    }
+
+    const { name, studentId, email, topic, message } = parsed.data;
+    await sendContactAdminEmail({
+      to: adminEmail,
+      fromEmail: email,
+      senderName: name,
+      studentId,
+      topic,
+      message,
+    });
+
+    return res.json({ ok: true, message: 'Your message has been sent to the administrator.' });
+  } catch (error) {
+    console.error('Contact admin error:', error);
+    return res.status(error.statusCode || 500).json({
+      error: error.message || 'Failed to send message to administrator',
+    });
   }
 });
 
