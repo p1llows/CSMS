@@ -13,7 +13,6 @@ const PoliciesSettings = () => {
   const [policies, setPolicies] = useState({
     default_frc_penalty: 3,
     default_event_penalty: 10,
-    default_required_hours: 120,
     default_allow_half_credit: false,
     allow_student_logged_tasks: true,
     max_impromptu_hours: 8,
@@ -68,7 +67,7 @@ const PoliciesSettings = () => {
         </div>
         <div className="lg:col-span-2">
           <Card className={cardClass}>
-            <fieldset disabled={isArchivedView} className="grid grid-cols-1 sm:grid-cols-2 gap-4 disabled:opacity-60">
+            <fieldset disabled={isArchivedView} className="grid grid-cols-1 sm:grid-cols-3 gap-4 disabled:opacity-60">
               <div>
                 <Label className="text-xs font-medium text-muted-foreground mb-1.5 block">Default FRC Penalty (hrs)</Label>
                 <Input
@@ -87,16 +86,6 @@ const PoliciesSettings = () => {
                   className="rounded-xl"
                   value={policies.default_event_penalty}
                   onChange={(e) => setPolicies({ ...policies, default_event_penalty: Number(e.target.value) })}
-                />
-              </div>
-              <div>
-                <Label className="text-xs font-medium text-muted-foreground mb-1.5 block">Default Required Hours</Label>
-                <Input
-                  type="number"
-                  min="0"
-                  className="rounded-xl"
-                  value={policies.default_required_hours}
-                  onChange={(e) => setPolicies({ ...policies, default_required_hours: Number(e.target.value) })}
                 />
               </div>
               <div>

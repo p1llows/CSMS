@@ -3,7 +3,6 @@ const db = require('../config/database');
 const DEFAULT_POLICIES = {
   default_frc_penalty: 3,
   default_event_penalty: 10,
-  default_required_hours: 120,
   default_allow_half_credit: false,
   allow_student_logged_tasks: true,
   max_impromptu_hours: 8,

@@ -261,7 +261,7 @@ router.put('/settings/academic-year', authenticateToken, requireAdmin, async (re
 const policiesSchema = z.object({
   default_frc_penalty: z.coerce.number().int().min(0).max(100),
   default_event_penalty: z.coerce.number().int().min(0).max(100),
-  default_required_hours: z.coerce.number().int().min(0).max(1000),
+  default_required_hours: z.coerce.number().int().min(0).max(1000).optional(),
   default_allow_half_credit: z.coerce.boolean(),
   allow_student_logged_tasks: z.coerce.boolean(),
   max_impromptu_hours: z.coerce.number().int().min(1).max(100),
