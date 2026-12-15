@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://csms-tm8j.onrender.com/api/:path*"
+      "destination": "https://csms-staging.onrender.com/api/:path*"
     },
     {
       "source": "/(.*)",
