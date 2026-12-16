@@ -335,8 +335,10 @@ router.get('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
     const countRes = await db.query(`SELECT COUNT(*)::int AS total FROM ${tableName} ${whereClause}`, params);
     const total = countRes.rows[0]?.total || 0;
 
+    const sboSelect = isArchived ? 'false AS is_sbo' : 'COALESCE(is_sbo, false) AS is_sbo';
+
     let selectSql = `
-      SELECT ${idSelect}, student_id, first_name, last_name, email, role, year_level, section, created_at
+      SELECT ${idSelect}, student_id, first_name, last_name, email, role, year_level, section, ${sboSelect}, created_at
       FROM ${tableName}
       ${whereClause}
       ORDER BY last_name ASC, first_name ASC
@@ -364,6 +366,8 @@ router.get('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
         yearLevel: u.year_level ?? null,
         yearSection: u.section || null,
         advisedSections: roleUpper === 'FACULTY' ? (advisedMap.get(u.id) || []) : [],
+        isSbo: Boolean(u.is_sbo) && roleUpper === 'STUDENT',
+        is_sbo: Boolean(u.is_sbo) && roleUpper === 'STUDENT',
         createdAt: u.created_at,
         first_name: u.first_name,
         last_name: u.last_name,
@@ -443,10 +447,12 @@ router.post('/', authenticateToken, requireAdmin, requireActiveTerm, async (req,
 
     const password_hash = await bcrypt.hash(input.password, 12);
 
+    const isSboValue = input.role === 'STUDENT' ? Boolean(input.is_sbo) : false;
+
     const insertRes = await db.query(
-      `INSERT INTO users (student_id, first_name, last_name, email, role, section, year_level, password_hash)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       RETURNING id, student_id, first_name, last_name, email, role, year_level, section, created_at`,
+      `INSERT INTO users (student_id, first_name, last_name, email, role, section, year_level, is_sbo, password_hash)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       RETURNING id, student_id, first_name, last_name, email, role, year_level, section, is_sbo, created_at`,
       [
         input.student_id || null,
         input.first_name,
@@ -455,6 +461,7 @@ router.post('/', authenticateToken, requireAdmin, requireActiveTerm, async (req,
         input.role.toLowerCase(),
         input.section ?? null,
         input.year_level ?? null,
+        isSboValue,
         password_hash
       ]
     );
@@ -476,6 +483,8 @@ router.post('/', authenticateToken, requireAdmin, requireActiveTerm, async (req,
       yearLevel: created.year_level ?? null,
       yearSection: created.section || null,
       advisedSections,
+      isSbo: Boolean(created.is_sbo) && roleUpper === 'STUDENT',
+      is_sbo: Boolean(created.is_sbo) && roleUpper === 'STUDENT',
       createdAt: created.created_at
     };
 
@@ -542,6 +551,13 @@ router.put('/:id', authenticateToken, requireAdmin, requireActiveTerm, async (re
       updates.push(`student_id = $${paramIdx++}`);
       params.push(input.student_id);
     }
+    if (input.is_sbo !== undefined) {
+      updates.push(`is_sbo = $${paramIdx++}`);
+      params.push(input.role !== undefined && input.role !== 'STUDENT' ? false : Boolean(input.is_sbo));
+    } else if (input.role !== undefined && input.role !== 'STUDENT') {
+      updates.push(`is_sbo = $${paramIdx++}`);
+      params.push(false);
+    }
     if (input.password !== undefined) {
       const hash = await bcrypt.hash(input.password, 12);
       updates.push(`password_hash = $${paramIdx++}`);
@@ -583,7 +599,7 @@ router.put('/:id', authenticateToken, requireAdmin, requireActiveTerm, async (re
       UPDATE users 
       SET ${updates.join(', ')} 
       WHERE id = $${paramIdx} 
-      RETURNING id, student_id, first_name, last_name, email, role, year_level, section, created_at
+      RETURNING id, student_id, first_name, last_name, email, role, year_level, section, is_sbo, created_at
     `;
 
     const result = await db.query(updateSql, params);
@@ -630,6 +646,8 @@ router.put('/:id', authenticateToken, requireAdmin, requireActiveTerm, async (re
         yearLevel: updated.year_level ?? null,
         yearSection: updated.section || null,
         advisedSections,
+        isSbo: Boolean(updated.is_sbo) && roleUpper === 'STUDENT',
+        is_sbo: Boolean(updated.is_sbo) && roleUpper === 'STUDENT',
         createdAt: updated.created_at
       }
     });

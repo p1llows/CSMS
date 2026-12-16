@@ -185,20 +185,22 @@ router.get('/activity-logs', authenticateToken, requireAdmin, async (req, res) =
     const entityType = (req.query.entity_type || '').toString().trim();
     const actorRole = (req.query.actor_role || '').toString().trim();
 
-    const conditions = ["action <> 'auth.login'"];
+    const conditions = ["al.action <> 'auth.login'"];
     const params = [];
     let idx = 1;
 
+    const effectiveRoleExpr = `CASE WHEN COALESCE(u.is_sbo, false) = true AND LOWER(u.role) = 'student' THEN 'SBO' ELSE al.actor_role END`;
+
     if (entityType && entityType !== 'all') {
-      conditions.push(`LOWER(entity_type) = $${idx++}`);
+      conditions.push(`LOWER(al.entity_type) = $${idx++}`);
       params.push(entityType.toLowerCase());
     }
     if (actorRole && actorRole !== 'all') {
-      conditions.push(`UPPER(actor_role) = $${idx++}`);
+      conditions.push(`UPPER(${effectiveRoleExpr}) = $${idx++}`);
       params.push(actorRole.toUpperCase());
     }
     if (search) {
-      conditions.push(`(actor_name ILIKE $${idx} OR action ILIKE $${idx} OR entity_type ILIKE $${idx} OR details::text ILIKE $${idx})`);
+      conditions.push(`(al.actor_name ILIKE $${idx} OR al.action ILIKE $${idx} OR al.entity_type ILIKE $${idx} OR al.details::text ILIKE $${idx})`);
       params.push(`%${search}%`);
       idx++;
     }
@@ -207,12 +209,21 @@ router.get('/activity-logs', authenticateToken, requireAdmin, async (req, res) =
     const offset = (page - 1) * limit;
 
     const [countRes, rowsRes] = await Promise.all([
-      db.query(`SELECT COUNT(*)::int AS total FROM activity_logs ${whereClause}`, params),
       db.query(
-        `SELECT id, user_id, actor_name, actor_role, action, entity_type, entity_id, details, created_at
-         FROM activity_logs
+        `SELECT COUNT(*)::int AS total
+         FROM activity_logs al
+         LEFT JOIN users u ON al.user_id = u.id
+         ${whereClause}`,
+        params
+      ),
+      db.query(
+        `SELECT al.id, al.user_id, al.actor_name,
+                ${effectiveRoleExpr} AS actor_role,
+                al.action, al.entity_type, al.entity_id, al.details, al.created_at
+         FROM activity_logs al
+         LEFT JOIN users u ON al.user_id = u.id
          ${whereClause}
-         ORDER BY created_at DESC, id DESC
+         ORDER BY al.created_at DESC, al.id DESC
          LIMIT $${idx++} OFFSET $${idx++}`,
         [...params, limit, offset]
       ),

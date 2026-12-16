@@ -12,7 +12,7 @@ async function logActivity({ user = null, action, entityType = null, entityId = 
       [
         user?.id ?? null,
         user?.name || user?.email || 'System',
-        user?.role ? String(user.role).toUpperCase() : null,
+        user?.isSbo ? 'SBO' : (user?.role ? String(user.role).toUpperCase() : null),
         String(action),
         entityType ? String(entityType) : null,
         entityId != null ? String(entityId) : null,

@@ -17,6 +17,7 @@ const userCreateSchema = z.object({
   section: z.string().optional(),
   year_level: z.coerce.number().int().min(1).max(10).optional(),
   advised_sections: z.array(advisedSectionSchema).optional(),
+  is_sbo: z.boolean().optional(),
   password: z.string().min(6, 'Password must be at least 6 characters')
 });
 
@@ -29,6 +30,7 @@ const userUpdateSchema = z.object({
   section: z.string().nullable().optional(),
   year_level: z.coerce.number().int().min(1).max(10).nullable().optional(),
   advised_sections: z.array(advisedSectionSchema).optional(),
+  is_sbo: z.boolean().optional(),
   student_id: z.string().optional(),
   password: z.string().min(6, 'Password must be at least 6 characters').optional()
 });

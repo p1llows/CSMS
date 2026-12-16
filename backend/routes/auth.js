@@ -5,7 +5,7 @@ const { z } = require('zod');
 const rateLimit = require('express-rate-limit');
 const db = require('../config/database');
 const { loginSchema, userCreateSchema } = require('../utils/validation');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, ensureSboColumn } = require('../middleware/auth');
 const { getAdvisedSections } = require('../utils/adviserSections');
 const { sendContactAdminEmail } = require('../utils/mailer');
 const {
@@ -43,10 +43,11 @@ async function resolveAdminContactEmail() {
 // Login
 router.post('/login', async (req, res) => {
   try {
+    await ensureSboColumn();
     const { email, password } = loginSchema.parse(req.body);
 
     const result = await db.query(
-      `SELECT id, student_id, first_name, last_name, email, role, year_level, section, password_hash
+      `SELECT id, student_id, first_name, last_name, email, role, year_level, section, COALESCE(is_sbo, false) AS is_sbo, password_hash
        FROM users
        WHERE email = $1`,
       [email]
@@ -75,7 +76,10 @@ router.post('/login', async (req, res) => {
       maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
     });
 
-    const roleUpper = (user.role || '').toUpperCase();
+    const baseRole = (user.role || '').toUpperCase();
+    const isSbo = Boolean(user.is_sbo) && baseRole === 'STUDENT';
+    const requestedView = String(req.headers['x-csms-view'] || '').toLowerCase();
+    const roleUpper = isSbo ? (requestedView === 'student' ? 'STUDENT' : 'ADMIN') : baseRole;
     const advisedSections = roleUpper === 'FACULTY' ? await getAdvisedSections(user.id) : [];
 
     // Map to frontend-expected shape while hiding password
@@ -85,6 +89,8 @@ router.post('/login', async (req, res) => {
       name: [user.first_name, user.last_name].filter(Boolean).join(' ').trim(),
       email: user.email,
       role: roleUpper,
+      baseRole,
+      isSbo,
       department: null,
       yearLevel: user.year_level ?? null,
       year_level: user.year_level ?? null,
@@ -174,25 +180,8 @@ router.post('/logout', (req, res) => {
 });
 
 // Get current user
-router.get('/me', authenticateToken, async (req, res) => {
-  try {
-    const { rows } = await db.query(
-      'SELECT year_level, section FROM users WHERE id = $1 LIMIT 1',
-      [req.user.id]
-    );
-    const profile = rows[0] || {};
-    res.json({
-      user: {
-        ...req.user,
-        yearLevel: profile.year_level ?? null,
-        year_level: profile.year_level ?? null,
-        section: profile.section || null,
-        yearSection: profile.section || null,
-      },
-    });
-  } catch (error) {
-    res.json({ user: req.user });
-  }
+router.get('/me', authenticateToken, (req, res) => {
+  res.json({ user: req.user });
 });
 
 // Profile alias for frontend compatibility
