@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { Search, Download, FileText, Printer, CheckCircle, XCircle, Eye, CheckSquare, ChevronLeft, ChevronRight, Clock, Check, X, Users, Calendar } from 'lucide-react';
+import { Search, Download, FileText, Printer, CheckCircle, XCircle, Eye, CheckSquare, ChevronLeft, ChevronRight, Clock, Check, X, Users, Calendar, Keyboard } from 'lucide-react';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -54,6 +54,7 @@ const AttendanceManagement = () => {
   // DMMMSU-TM-F009 Word Attendance Sheet export state
   const [frcExemptSections, setFrcExemptSections] = useState([]);
   const [showDocxModal, setShowDocxModal] = useState(false);
+  const markCellRefs = useRef(new Map());
   const [docxEventId, setDocxEventId] = useState('');
   const [docxTitle, setDocxTitle] = useState('');
   const [docxVenue, setDocxVenue] = useState('');
@@ -810,10 +811,67 @@ const AttendanceManagement = () => {
     ? Math.max(0.45, Number((12 / totalEventCols).toFixed(2)))
     : 1;
 
-  const renderStudentRow = (student, isMatrix) => {
+  const focusMarkCell = (rowIdx, colIdx, totalRows) => {
+    if (totalRows <= 0 || totalEventCols <= 0) return;
+    const r = Math.max(0, Math.min(totalRows - 1, rowIdx));
+    const c = Math.max(0, Math.min(totalEventCols - 1, colIdx));
+    const el = markCellRefs.current.get(`${r}-${c}`);
+    if (el && typeof el.focus === 'function') {
+      el.focus({ preventScroll: true });
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  };
+
+  const handleMarkCellKeyDown = (e, { rowIdx, colIdx, totalRows, isDisabled, onToggle }) => {
+    switch (e.key) {
+      case 'ArrowUp':
+        e.preventDefault();
+        focusMarkCell(rowIdx - 1, colIdx, totalRows);
+        break;
+      case 'ArrowDown':
+        e.preventDefault();
+        focusMarkCell(rowIdx + 1, colIdx, totalRows);
+        break;
+      case 'ArrowLeft':
+        e.preventDefault();
+        focusMarkCell(rowIdx, colIdx - 1, totalRows);
+        break;
+      case 'ArrowRight':
+        e.preventDefault();
+        focusMarkCell(rowIdx, colIdx + 1, totalRows);
+        break;
+      case 'Home':
+        e.preventDefault();
+        focusMarkCell(rowIdx, 0, totalRows);
+        break;
+      case 'End':
+        e.preventDefault();
+        focusMarkCell(rowIdx, totalEventCols - 1, totalRows);
+        break;
+      case 'Enter':
+        e.preventDefault();
+        if (!isDisabled) onToggle();
+        if (rowIdx + 1 < totalRows) {
+          focusMarkCell(rowIdx + 1, colIdx, totalRows);
+        }
+        break;
+      case ' ':
+        if (isDisabled) e.preventDefault();
+        break;
+      case 'Escape':
+        e.preventDefault();
+        e.currentTarget.blur();
+        break;
+      default:
+        break;
+    }
+  };
+
+  const renderStudentRow = (student, isMatrix, rowIndex = 0, totalRows = 0) => {
     const penalty = computeTotalPenalty(student);
     const rendered = Number(renderedHoursMap[student.id] || 0);
     const remaining = Math.max(0, penalty - rendered);
+    let colCursor = 0;
     return (
       <tr key={student.id} className="hover:bg-muted/35 transition-colors">
         <td className="sticky left-0 bg-card pl-4 pr-3 py-3 whitespace-nowrap z-10 min-w-[165px] sm:min-w-[190px] border-r border-border/60 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.06)] dark:shadow-none">
@@ -846,17 +904,31 @@ const AttendanceManagement = () => {
             return SESSION_SLOTS.map((slot) => {
               const slotChecked = isExempt && !upcomingUnrecorded ? true : Boolean(rec?.[slot.key]);
               if (isMatrix) {
+                const cellColIdx = colCursor++;
                 return (
-                  <td key={`${event.id}-${slot.key}`} className="px-2 py-3 whitespace-nowrap text-center align-middle">
+                  <td key={`${event.id}-${slot.key}`} className="px-2 py-3 whitespace-nowrap text-center align-middle focus-within:bg-primary/5">
                     <input
+                      ref={(el) => {
+                        const refKey = `${rowIndex}-${cellColIdx}`;
+                        if (el) markCellRefs.current.set(refKey, el);
+                        else markCellRefs.current.delete(refKey);
+                      }}
                       type="checkbox"
-                      disabled={isMarkDisabled}
+                      aria-disabled={isMarkDisabled || undefined}
                       title={markDisabledTitle}
-                      className={`w-4 h-4 accent-primary border-border rounded focus:ring-primary ${
+                      className={`w-4 h-4 accent-primary border-border rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 ${
                         isMarkDisabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
                       }`}
                       checked={slotChecked}
-                      onChange={(e) => recordSessionAttendance(event.id, student.id, slot.key, e.target.checked)}
+                      onClick={(e) => { if (isMarkDisabled) e.preventDefault(); }}
+                      onChange={(e) => { if (!isMarkDisabled) recordSessionAttendance(event.id, student.id, slot.key, e.target.checked); }}
+                      onKeyDown={(e) => handleMarkCellKeyDown(e, {
+                        rowIdx: rowIndex,
+                        colIdx: cellColIdx,
+                        totalRows,
+                        isDisabled: isMarkDisabled,
+                        onToggle: () => recordSessionAttendance(event.id, student.id, slot.key, !slotChecked),
+                      })}
                       aria-label={`${slot.label} for ${getDisplayName(student)} in ${event.name}`}
                     />
                   </td>
@@ -904,18 +976,32 @@ const AttendanceManagement = () => {
           if (isMatrix) {
             const checked = status === 'present';
             const cnt = isMulti ? getSessionCount(rec) : null;
+            const cellColIdx = colCursor++;
             return (
-              <td key={event.id} className="px-3 py-3 whitespace-nowrap text-center align-middle">
+              <td key={event.id} className="px-3 py-3 whitespace-nowrap text-center align-middle focus-within:bg-primary/5">
                 <div className="inline-flex flex-col items-center gap-0.5">
                   <input
+                    ref={(el) => {
+                      const refKey = `${rowIndex}-${cellColIdx}`;
+                      if (el) markCellRefs.current.set(refKey, el);
+                      else markCellRefs.current.delete(refKey);
+                    }}
                     type="checkbox"
-                    disabled={isMarkDisabled}
+                    aria-disabled={isMarkDisabled || undefined}
                     title={markDisabledTitle}
-                    className={`w-4 h-4 accent-primary border-border rounded focus:ring-primary ${
+                    className={`w-4 h-4 accent-primary border-border rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 ${
                       isMarkDisabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
                     }`}
                     checked={checked}
-                    onChange={(e) => recordAttendance(event.id, student.id, e.target.checked ? 'present' : 'absent')}
+                    onClick={(e) => { if (isMarkDisabled) e.preventDefault(); }}
+                    onChange={(e) => { if (!isMarkDisabled) recordAttendance(event.id, student.id, e.target.checked ? 'present' : 'absent'); }}
+                    onKeyDown={(e) => handleMarkCellKeyDown(e, {
+                      rowIdx: rowIndex,
+                      colIdx: cellColIdx,
+                      totalRows,
+                      isDisabled: isMarkDisabled,
+                      onToggle: () => recordAttendance(event.id, student.id, checked ? 'absent' : 'present'),
+                    })}
                     aria-label={`Toggle attendance for ${getDisplayName(student)} in ${event.name}`}
                   />
                   {isMulti && !upcomingUnrecorded && cnt > 0 && cnt < 4 && (
@@ -980,7 +1066,7 @@ const AttendanceManagement = () => {
           {totalEventCols > 0 && <td colSpan={totalEventCols} className="bg-card px-3 py-2" />}
           <td className="sticky right-0 bg-card w-[184px] min-w-[184px] z-20 border-l border-border/60" />
         </tr>
-        {students.map((student) => renderStudentRow(student, isMatrix))}
+        {students.map((student, idx) => renderStudentRow(student, isMatrix, idx, students.length))}
       </React.Fragment>
     );
   };
@@ -999,7 +1085,20 @@ const AttendanceManagement = () => {
     );
 
     return (
-      <Card className={cardClass}>
+      <div className="space-y-2.5">
+        {isMatrix && !isArchivedView && totalEventCols > 0 && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 rounded-xl bg-muted/60 border border-border/50 text-[11px] text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+              <Keyboard className="w-3.5 h-3.5 text-primary" />
+              Keyboard
+            </span>
+            <span><kbd className="px-1 py-0.5 rounded bg-background border border-border text-[10px] font-mono">↑ ↓ ← →</kbd> Move</span>
+            <span><kbd className="px-1 py-0.5 rounded bg-background border border-border text-[10px] font-mono">Enter</kbd> Toggle &amp; next row</span>
+            <span><kbd className="px-1 py-0.5 rounded bg-background border border-border text-[10px] font-mono">Space</kbd> Toggle in place</span>
+            <span><kbd className="px-1 py-0.5 rounded bg-background border border-border text-[10px] font-mono">Esc</kbd> Clear focus</span>
+          </div>
+        )}
+        <Card className={cardClass}>
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-border/70 text-xs sm:text-sm">
             <thead className="bg-muted">
@@ -1239,6 +1338,7 @@ const AttendanceManagement = () => {
           </div>
         )}
       </Card>
+      </div>
     );
   };
 
