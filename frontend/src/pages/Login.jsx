@@ -463,7 +463,7 @@ const Login = () => {
                     autoComplete="email"
                     required
                     className="h-11 pl-10 rounded-xl bg-card"
-                    placeholder="name@ccs.edu"
+                    placeholder="Enter your email"
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                   />
@@ -655,7 +655,7 @@ const Login = () => {
                       required
                       autoFocus
                       className="h-12 pl-10 rounded-xl bg-card text-sm"
-                      placeholder="name@ccs.edu"
+                      placeholder="Enter your email"
                       value={resetEmail}
                       onChange={(e) => setResetEmail(e.target.value)}
                     />
