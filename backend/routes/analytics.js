@@ -18,7 +18,7 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
     const exemptSet = buildExemptSectionSet(policies.frc_exempt_sections);
 
     // 1. Fetch events and their attendance records
-    const [eventsRes, attendanceRes, renderedRes, penaltyRes, studentCountRes, topAbsencesRes] = await Promise.all([
+    const [eventsRes, attendanceRes, renderedRes, penaltyRes, studentCountRes, topAbsencesRes, studentsListRes] = await Promise.all([
       db.query(`SELECT id, name, type, event_date, penalty_hours, deduction_hours, COALESCE(is_mandatory, true) AS is_mandatory, COALESCE(is_multi_session, true) AS is_multi_session, COALESCE(allow_half_credit, false) AS allow_half_credit FROM events WHERE term_id = $1 ORDER BY event_date DESC`, [termId]),
       db.query(`SELECT event_id, user_id, status, am_in, am_out, pm_in, pm_out FROM attendance WHERE term_id = $1`, [termId]),
       db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE term_id = $1 AND LOWER(type) = 'task'`, [termId]),
@@ -34,7 +34,10 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
         GROUP BY a.event_id, e.name, e.type, e.event_date
         ORDER BY absent_count DESC
         LIMIT 5
-      `, [termId])
+      `, [termId]),
+      isArchived
+        ? db.query(`SELECT user_id AS id, year_level, section FROM term_users WHERE term_id = $1 AND LOWER(role) = 'student'`, [termId])
+        : db.query(`SELECT id, year_level, section FROM users WHERE LOWER(role) = 'student'`)
     ]);
 
     const events = eventsRes.rows;
@@ -42,6 +45,27 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
     const studentCount = studentCountRes.rows[0]?.count || 0;
     const totalHoursRendered = renderedRes.rows[0]?.total || 0;
     const totalPenaltyHours = penaltyRes.rows[0]?.total || 0;
+    const studentsList = studentsListRes.rows;
+    const studentById = new Map(studentsList.map((s) => [s.id, s]));
+
+    const todayEnd = new Date();
+    todayEnd.setHours(23, 59, 59, 999);
+
+    const getEffectivePresentCount = (ev, records) => {
+      const presentSet = new Set(
+        records
+          .filter((a) => (a.status || '').toLowerCase() === 'present' && studentById.has(a.user_id))
+          .map((a) => a.user_id)
+      );
+      if (new Date(ev.event_date) <= todayEnd) {
+        for (const s of studentsList) {
+          if (isStudentFrcExempt(s, ev, exemptSet)) {
+            presentSet.add(s.id);
+          }
+        }
+      }
+      return presentSet.size;
+    };
 
     // Group attendance by event_id
     const attendanceByEvent = new Map();
@@ -54,9 +78,9 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
 
     const attendanceRateByEvent = events.map(ev => {
       const records = attendanceByEvent.get(ev.id) || [];
-      const total = records.length;
-      const present = records.filter(a => (a.status || '').toLowerCase() === 'present').length;
-      const absent = total - present;
+      const present = getEffectivePresentCount(ev, records);
+      const total = Math.max(records.length, present);
+      const absent = Math.max(0, total - present);
       return {
         event_id: ev.id,
         name: ev.name,
@@ -69,23 +93,15 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
       };
     });
 
-    const todayEnd = new Date();
-    todayEnd.setHours(23, 59, 59, 999);
     const pastEvents = events.filter((e) => new Date(e.event_date) <= todayEnd);
     const eventIds = pastEvents.map(e => e.id);
     const totalEventsCount = pastEvents.length;
 
     // Overall attendance calculation
-    let presentCountAll = 0;
-    if (eventIds.length > 0) {
-      const presentRes = await db.query(`
-        SELECT COUNT(*)::int AS count
-        FROM attendance a
-        JOIN users u ON a.user_id = u.id
-        WHERE a.term_id = $1 AND LOWER(a.status) = 'present' AND LOWER(u.role) = 'student'
-      `, [termId]);
-      presentCountAll = presentRes.rows[0]?.count || 0;
-    }
+    const presentCountAll = pastEvents.reduce(
+      (sum, ev) => sum + getEffectivePresentCount(ev, attendanceByEvent.get(ev.id) || []),
+      0
+    );
 
     const overallAttendanceRate = (totalEventsCount > 0 && studentCount > 0)
       ? Math.round((presentCountAll / (totalEventsCount * studentCount)) * 100)
@@ -102,12 +118,6 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
       `, [termId]);
       engagementRate = Math.round(((engagedRes.rows[0]?.count || 0) / studentCount) * 100);
     }
-
-    const studentsListRes = isArchived
-      ? await db.query(`SELECT user_id AS id, year_level, section FROM term_users WHERE term_id = $1 AND LOWER(role) = 'student'`, [termId])
-      : await db.query(`SELECT id, year_level, section FROM users WHERE LOWER(role) = 'student'`);
-    const studentsList = studentsListRes.rows;
-    const studentById = new Map(studentsList.map((s) => [s.id, s]));
 
     // 2) FRC Compliance Rate (past & today FRC events only, excluding exempt sections)
     const frcEvents = pastEvents.filter(e => (e.type || '').toString().toUpperCase() === 'FRC');
@@ -187,7 +197,7 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
     for (const ev of pastEvents) {
       const key = new Date(ev.event_date).toISOString().slice(0, 10);
       const records = attendanceByEvent.get(ev.id) || [];
-      const present = records.filter(a => (a.status || '').toLowerCase() === 'present').length;
+      const present = getEffectivePresentCount(ev, records);
       const entry = attendanceTrendsMap.get(key) || { date: new Date(ev.event_date), present_count: 0, total_expected: 0 };
       entry.present_count += present;
       entry.total_expected += studentCount;

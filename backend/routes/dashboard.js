@@ -32,7 +32,7 @@ router.get('/', authenticateToken, async (req, res) => {
       const [
         totalStudentsRes,
         recentTasksRes,
-        lastEventRes,
+        attendanceSeriesRes,
         totalEventsRes,
         presentCountAllRes,
         renderedAggRes,
@@ -54,13 +54,16 @@ router.get('/', authenticateToken, async (req, res) => {
         `, [termId]),
         db.query(`
           SELECT e.id, e.name, e.type, e.event_date,
-                 COUNT(CASE WHEN LOWER(a.status) = 'present' THEN 1 END)::int AS present_count
+                 COALESCE(
+                   array_agg(DISTINCT a.user_id) FILTER (WHERE LOWER(a.status) = 'present' AND LOWER(u.role) = 'student'),
+                   '{}'
+                 ) AS present_user_ids
           FROM events e
           LEFT JOIN attendance a ON e.id = a.event_id
+          LEFT JOIN users u ON a.user_id = u.id
           WHERE e.term_id = $1 AND e.event_date <= CURRENT_DATE
           GROUP BY e.id, e.name, e.type, e.event_date, e.start_time
-          ORDER BY e.event_date DESC, e.start_time DESC
-          LIMIT 1
+          ORDER BY e.event_date ASC, e.start_time ASC
         `, [termId]),
         db.query(`SELECT COUNT(*)::int AS count FROM events WHERE term_id = $1`, [termId]),
         db.query(`
@@ -127,19 +130,41 @@ router.get('/', authenticateToken, async (req, res) => {
         };
       });
 
+      const students = studentsRes.rows;
+      let extraExemptPresents = 0;
+      const attendanceSeries = attendanceSeriesRes.rows.map(ev => {
+        const presentSet = new Set(ev.present_user_ids || []);
+        const dbPresent = presentSet.size;
+        for (const s of students) {
+          if (isStudentFrcExempt(s, ev, exemptSet)) {
+            presentSet.add(s.id);
+          }
+        }
+        const present = presentSet.size;
+        extraExemptPresents += (present - dbPresent);
+        return {
+          id: ev.id,
+          name: ev.name,
+          type: ev.type,
+          event_date: ev.event_date,
+          present,
+          absent: Math.max(0, totalStudents - present),
+        };
+      });
+
+      const effectivePresentAll = presentCountAll + extraExemptPresents;
       const overallAttendanceRate = (totalEvents > 0 && totalStudents > 0)
-        ? Math.round((presentCountAll / (totalEvents * totalStudents)) * 100)
+        ? Math.round((effectivePresentAll / (totalEvents * totalStudents)) * 100)
         : 0;
 
-      const lastEvent = lastEventRes.rows[0] || null;
-      const presentLast = lastEvent ? lastEvent.present_count : 0;
+      const lastEvent = attendanceSeries.length > 0 ? attendanceSeries[attendanceSeries.length - 1] : null;
       const attendanceStats = lastEvent ? {
         lastEventName: lastEvent.name,
         lastEventType: lastEvent.type,
         lastEventDate: lastEvent.event_date,
-        present: presentLast,
-        absent: Math.max(0, totalStudents - presentLast),
-        attendanceRate: totalStudents > 0 ? Math.round((presentLast / totalStudents) * 100) : 0,
+        present: lastEvent.present,
+        absent: lastEvent.absent,
+        attendanceRate: totalStudents > 0 ? Math.round((lastEvent.present / totalStudents) * 100) : 0,
         overallAttendanceRate
       } : {
         lastEventName: null,
@@ -154,7 +179,6 @@ router.get('/', authenticateToken, async (req, res) => {
       // Highest penalty calculation
       let highestPenaltyUserName = null;
       let highestPenaltyHours = 0;
-      const students = studentsRes.rows;
       const eventsForPenalty = eventsForPenaltyRes.rows;
 
       if (students.length > 0 && eventsForPenalty.length > 0) {
@@ -196,26 +220,6 @@ router.get('/', authenticateToken, async (req, res) => {
         highestPenalty: highestPenaltyHours,
         highestPenaltyUserName,
       };
-
-      const attendanceSeriesRes = await db.query(`
-        SELECT e.id, e.name, e.type, e.event_date,
-               COUNT(CASE WHEN LOWER(a.status) = 'present' AND LOWER(u.role) = 'student' THEN 1 END)::int AS present_count
-        FROM events e
-        LEFT JOIN attendance a ON e.id = a.event_id
-        LEFT JOIN users u ON a.user_id = u.id
-        WHERE e.term_id = $1 AND e.event_date <= CURRENT_DATE
-        GROUP BY e.id, e.name, e.type, e.event_date, e.start_time
-        ORDER BY e.event_date ASC, e.start_time ASC
-      `, [termId]);
-
-      const attendanceSeries = attendanceSeriesRes.rows.map(ev => ({
-        id: ev.id,
-        name: ev.name,
-        type: ev.type,
-        event_date: ev.event_date,
-        present: ev.present_count,
-        absent: Math.max(0, totalStudents - ev.present_count),
-      }));
 
       return res.json({
         totalStudents,
@@ -283,13 +287,17 @@ router.get('/', authenticateToken, async (req, res) => {
     };
 
     const availableTasks = availableTasksRes.rows;
-    const recentAttendance = recentAttendanceRes.rows.map(r => ({
-      id: r.id,
-      status: (r.status || '').toLowerCase(),
-      event_name: r.event_name || 'Unknown',
-      type: r.type || '',
-      event_date: r.event_date || null
-    }));
+    const recentAttendance = recentAttendanceRes.rows.map(r => {
+      const baseStatus = (r.status || '').toLowerCase();
+      const status = isStudentFrcExempt(studentInfo, r, exemptSet) ? 'present' : baseStatus;
+      return {
+        id: r.id,
+        status,
+        event_name: r.event_name || 'Unknown',
+        type: r.type || '',
+        event_date: r.event_date || null
+      };
+    });
 
     const attendanceSummary = {
       totalAbsents: recentAttendance.filter(r => r.status === 'absent').length,
