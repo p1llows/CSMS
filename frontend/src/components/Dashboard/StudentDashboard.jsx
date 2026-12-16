@@ -185,18 +185,35 @@ const StudentDashboard = ({ onNavigate }) => {
           </CardContent>
         </Card>
 
-        <Card className={cardClass}>
+        <Card
+          className={`${cardClass} transition-colors ${
+            remaining > 0
+              ? 'border-primary/40 bg-primary/10 ring-1 ring-primary/20'
+              : 'border-primary/25 bg-primary/5'
+          }`}
+        >
           <CardContent className="p-4 sm:p-5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground">Remaining Hours</span>
-              <Clock className="w-4 h-4 text-muted-foreground/70 shrink-0" />
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-primary">
+                Remaining Hours
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
+                  remaining > 0
+                    ? 'bg-primary text-primary-foreground'
+                    : 'bg-primary/15 text-primary'
+                }`}
+              >
+                <Clock className="w-3 h-3" />
+                {remaining > 0 ? 'Due' : 'Cleared'}
+              </span>
             </div>
-            <p className="mt-2.5 sm:mt-3 text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums text-foreground">
+            <p className="mt-2.5 sm:mt-3 text-2xl sm:text-3xl font-bold tracking-tight tabular-nums text-primary">
               {remaining}
-              <span className="text-sm sm:text-base font-normal text-muted-foreground ml-1">hrs</span>
+              <span className="text-sm sm:text-base font-normal opacity-80 ml-1">hrs</span>
             </p>
-            <p className="mt-1 text-[11px] sm:text-xs text-muted-foreground">
-              {remaining <= 0 ? 'All cleared' : 'Hours to complete'}
+            <p className="mt-1 text-[11px] sm:text-xs font-medium text-primary/80">
+              {remaining <= 0 ? 'All cleared' : 'Hours left to complete'}
             </p>
           </CardContent>
         </Card>
