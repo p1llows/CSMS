@@ -7,7 +7,7 @@ const { authenticateToken, requireAdmin, requireAdminOrFaculty } = require('../m
 const { attendanceImportSchema, paginationSchema } = require('../utils/validation');
 const { calculateStudentStats } = require('../utils/studentStats');
 const { logActivity } = require('../utils/activityLogger');
-const { DEFAULT_POLICIES, getSetting } = require('../utils/appSettings');
+const { DEFAULT_POLICIES, getSetting, buildExemptSectionSet, isStudentFrcExempt } = require('../utils/appSettings');
 const { buildAttendanceSheetDocx } = require('../utils/docxAttendanceSheet');
 const { resolveTerm, assertActiveTermWrite, getTermById } = require('../utils/termContext');
 
@@ -174,7 +174,7 @@ router.get('/rendered-hours', authenticateToken, async (req, res) => {
 });
 
 // Create/update attendance record
-router.post('/', authenticateToken, async (req, res) => {
+router.post('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
   try {
     const activeTerm = await assertActiveTermWrite(req);
     await ensureSessionColumns();
@@ -442,14 +442,15 @@ router.get('/export-docx', authenticateToken, requireAdminOrFaculty, async (req,
       return res.status(400).json({ error: 'Valid eventId is required' });
     }
 
-    const eventRes = await db.query(
-      'SELECT id, name, location, event_date FROM events WHERE id = $1',
-      [eid]
-    );
+    const [eventRes, policies] = await Promise.all([
+      db.query('SELECT id, name, type, location, event_date FROM events WHERE id = $1', [eid]),
+      getSetting('app_policies', DEFAULT_POLICIES),
+    ]);
     const event = eventRes.rows[0];
     if (!event) {
       return res.status(404).json({ error: 'Event not found' });
     }
+    const exemptSet = buildExemptSectionSet(policies.frc_exempt_sections);
 
     const conditions = ["LOWER(u.role) = 'student'"];
     const params = [eid];
@@ -469,14 +470,10 @@ router.get('/export-docx', authenticateToken, requireAdminOrFaculty, async (req,
     }
 
     const normalizedStatus = (status || 'all').toString().toLowerCase();
-    if (normalizedStatus === 'present') {
-      conditions.push(`LOWER(COALESCE(a.status, 'absent')) = 'present'`);
-    } else if (normalizedStatus === 'absent') {
-      conditions.push(`LOWER(COALESCE(a.status, 'absent')) = 'absent'`);
-    }
 
     const studentsRes = await db.query(
-      `SELECT u.first_name, u.last_name, u.email
+      `SELECT u.first_name, u.last_name, u.email, u.year_level, u.section,
+              LOWER(COALESCE(a.status, 'absent')) AS status
        FROM users u
        LEFT JOIN attendance a ON a.user_id = u.id AND a.event_id = $1
        WHERE ${conditions.join(' AND ')}
@@ -484,10 +481,16 @@ router.get('/export-docx', authenticateToken, requireAdminOrFaculty, async (req,
       params
     );
 
-    const students = studentsRes.rows.map((u) => ({
-      name: [u.last_name, u.first_name].filter(Boolean).join(', '),
-      email: u.email || '',
-    }));
+    const students = studentsRes.rows
+      .filter((u) => {
+        if (normalizedStatus !== 'present' && normalizedStatus !== 'absent') return true;
+        const effectiveStatus = isStudentFrcExempt(u, event, exemptSet) ? 'present' : u.status;
+        return effectiveStatus === normalizedStatus;
+      })
+      .map((u) => ({
+        name: [u.last_name, u.first_name].filter(Boolean).join(', '),
+        email: u.email || '',
+      }));
 
     const formattedDate =
       typeof date === 'string' && date.trim()
@@ -583,7 +586,7 @@ router.get('/bulk', authenticateToken, requireAdminOrFaculty, async (req, res) =
     }
 
     const studentsRes = await db.query(`
-      SELECT ${isArchived ? 'user_id AS id' : 'id'}, first_name, last_name, student_id, section
+      SELECT ${isArchived ? 'user_id AS id' : 'id'}, first_name, last_name, student_id, year_level, section
       FROM ${isArchived ? 'term_users' : 'users'}
       WHERE ${studentConds.join(' AND ')}
       ORDER BY last_name ASC, first_name ASC
@@ -626,19 +629,24 @@ router.get('/bulk', authenticateToken, requireAdminOrFaculty, async (req, res) =
     const studentIds = students.map(s => s.id);
     const eventIdList = events.map(e => e.id);
 
-    const attRes = await db.query(`
-      SELECT user_id, event_id, status
-      FROM attendance
-      WHERE user_id = ANY($1) AND event_id = ANY($2) AND LOWER(status) = 'present'
-    `, [studentIds, eventIdList]);
+    const [attRes, policies] = await Promise.all([
+      db.query(`
+        SELECT user_id, event_id, status
+        FROM attendance
+        WHERE user_id = ANY($1) AND event_id = ANY($2) AND LOWER(status) = 'present'
+      `, [studentIds, eventIdList]),
+      getSetting('app_policies', DEFAULT_POLICIES),
+    ]);
 
+    const exemptSet = buildExemptSectionSet(policies.frc_exempt_sections);
     const presentSet = new Set(attRes.rows.map(a => `${a.user_id}-${a.event_id}`));
 
     const records = [];
     for (const s of students) {
       for (const ev of events) {
         const key = `${s.id}-${ev.id}`;
-        records.push({ user_id: s.id, event_id: ev.id, status: presentSet.has(key) ? 'present' : 'absent' });
+        const isPresent = presentSet.has(key) || isStudentFrcExempt(s, ev, exemptSet);
+        records.push({ user_id: s.id, event_id: ev.id, status: isPresent ? 'present' : 'absent' });
       }
     }
 

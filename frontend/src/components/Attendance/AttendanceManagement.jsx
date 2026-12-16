@@ -53,6 +53,7 @@ const AttendanceManagement = () => {
 
   // DMMMSU-TM-F009 Word Attendance Sheet export state
   const [frcExemptSections, setFrcExemptSections] = useState([]);
+  const [studentProfile, setStudentProfile] = useState(null);
   const [showDocxModal, setShowDocxModal] = useState(false);
   const markCellRefs = useRef(new Map());
   const [docxEventId, setDocxEventId] = useState('');
@@ -166,6 +167,10 @@ const AttendanceManagement = () => {
     const role = (user?.role || '').toString().toUpperCase();
     if (role !== 'STUDENT') {
       fetchStudents();
+    } else {
+      axios.get('/api/auth/me')
+        .then((res) => { if (res.data?.user) setStudentProfile(res.data.user); })
+        .catch(() => {});
     }
   }, [user]);
 
@@ -622,19 +627,21 @@ const AttendanceManagement = () => {
         }
       }
       const composedFallback = [firstName, lastName].filter(Boolean).join(' ').trim();
+      const stuObj = studentProfile || user;
       const stu = {
-        id: user.id,
+        id: stuObj.id,
         name: rawName || composedFallback,
         // Provide parsed first/last where possible to enable consistent 'Last, First' formatting
         first_name: firstName || undefined,
         last_name: lastName || undefined,
-        student_id: user.studentId || user.schoolId || '',
-        section: user.section || user.yearSection || 'Unassigned',
+        student_id: stuObj.studentId || stuObj.schoolId || '',
+        year_level: stuObj.year_level ?? stuObj.yearLevel ?? null,
+        section: stuObj.section || stuObj.yearSection || 'Unassigned',
       };
       return [{ section: stu.section, students: [stu] }];
     }
     return groupedSections;
-  }, [user, groupedSections]);
+  }, [user, studentProfile, groupedSections]);
 
   const filteredListSections = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -1535,7 +1542,7 @@ const AttendanceManagement = () => {
                   const isMulti = isMultiSessionEvent(ev);
                   const isUpcoming = isUpcomingEvent(ev);
                   const upcomingUnrecorded = !rec && isUpcoming;
-                  const isExempt = isStudentFrcExempt(user, ev);
+                  const isExempt = isStudentFrcExempt(studentProfile || user, ev);
                   const status = upcomingUnrecorded
                     ? 'upcoming'
                     : isExempt

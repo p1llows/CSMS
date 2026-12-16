@@ -107,16 +107,24 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
       ? Math.round((presentCountAll / (totalEventsCount * studentCount)) * 100)
       : 0;
 
-    // 1) Student Engagement Rate
+    // 1) Student Engagement Rate (present in at least one past event, including FRC-exempt)
     let engagementRate = 0;
     if (eventIds.length > 0 && studentCount > 0) {
-      const engagedRes = await db.query(`
-        SELECT COUNT(DISTINCT a.user_id)::int AS count
-        FROM attendance a
-        JOIN users u ON a.user_id = u.id
-        WHERE a.term_id = $1 AND LOWER(a.status) = 'present' AND LOWER(u.role) = 'student'
-      `, [termId]);
-      engagementRate = Math.round(((engagedRes.rows[0]?.count || 0) / studentCount) * 100);
+      const engagedSet = new Set();
+      for (const ev of pastEvents) {
+        const records = attendanceByEvent.get(ev.id) || [];
+        for (const a of records) {
+          if ((a.status || '').toLowerCase() === 'present' && studentById.has(a.user_id)) {
+            engagedSet.add(a.user_id);
+          }
+        }
+        for (const s of studentsList) {
+          if (isStudentFrcExempt(s, ev, exemptSet)) {
+            engagedSet.add(s.id);
+          }
+        }
+      }
+      engagementRate = Math.round((engagedSet.size / studentCount) * 100);
     }
 
     // 2) FRC Compliance Rate (past & today FRC events only, excluding exempt sections)

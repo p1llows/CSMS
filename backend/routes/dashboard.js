@@ -152,9 +152,10 @@ router.get('/', authenticateToken, async (req, res) => {
         };
       });
 
-      const effectivePresentAll = presentCountAll + extraExemptPresents;
-      const overallAttendanceRate = (totalEvents > 0 && totalStudents > 0)
-        ? Math.round((effectivePresentAll / (totalEvents * totalStudents)) * 100)
+      const pastEventsCount = attendanceSeries.length;
+      const effectivePresentAll = attendanceSeries.reduce((sum, ev) => sum + ev.present, 0);
+      const overallAttendanceRate = (pastEventsCount > 0 && totalStudents > 0)
+        ? Math.round((effectivePresentAll / (pastEventsCount * totalStudents)) * 100)
         : 0;
 
       const lastEvent = attendanceSeries.length > 0 ? attendanceSeries[attendanceSeries.length - 1] : null;
@@ -249,12 +250,12 @@ router.get('/', authenticateToken, async (req, res) => {
         LIMIT 10
       `, [userId, termId]),
       db.query(`
-        SELECT a.id, a.status, e.name AS event_name, e.type, e.event_date
-        FROM attendance a
-        JOIN events e ON a.event_id = e.id
-        WHERE a.user_id = $1 AND a.term_id = $2
-        ORDER BY a.recorded_at DESC
-        LIMIT 5
+        SELECT e.id, e.name AS event_name, e.type, e.event_date,
+               COALESCE(a.status, 'absent') AS status
+        FROM events e
+        LEFT JOIN attendance a ON a.event_id = e.id AND a.user_id = $1
+        WHERE e.term_id = $2 AND e.event_date <= CURRENT_DATE
+        ORDER BY e.event_date DESC, e.start_time DESC
       `, [userId, termId]),
       db.query(`
         SELECT COALESCE(SUM(sh.hours), 0)::int AS total
@@ -287,8 +288,8 @@ router.get('/', authenticateToken, async (req, res) => {
     };
 
     const availableTasks = availableTasksRes.rows;
-    const recentAttendance = recentAttendanceRes.rows.map(r => {
-      const baseStatus = (r.status || '').toLowerCase();
+    const allPastAttendance = recentAttendanceRes.rows.map(r => {
+      const baseStatus = (r.status || 'absent').toLowerCase();
       const status = isStudentFrcExempt(studentInfo, r, exemptSet) ? 'present' : baseStatus;
       return {
         id: r.id,
@@ -298,12 +299,14 @@ router.get('/', authenticateToken, async (req, res) => {
         event_date: r.event_date || null
       };
     });
+    const recentAttendance = allPastAttendance.slice(0, 5);
 
+    const presentCount = allPastAttendance.filter(r => r.status === 'present').length;
     const attendanceSummary = {
-      totalAbsents: recentAttendance.filter(r => r.status === 'absent').length,
-      totalEvents: recentAttendance.length,
-      attendanceRate: recentAttendance.length > 0
-        ? Math.round((recentAttendance.filter(r => r.status === 'present').length / recentAttendance.length) * 100)
+      totalAbsents: allPastAttendance.filter(r => r.status === 'absent').length,
+      totalEvents: allPastAttendance.length,
+      attendanceRate: allPastAttendance.length > 0
+        ? Math.round((presentCount / allPastAttendance.length) * 100)
         : 0
     };
 

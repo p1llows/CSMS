@@ -344,6 +344,7 @@ router.post('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
 // Update task (Admin/Faculty only, numeric)
 router.put('/:id(\\d+)', authenticateToken, requireAdminOrFaculty, async (req, res) => {
   try {
+    await assertActiveTermWrite(req);
     const { id } = req.params;
     const taskData = req.body;
 
@@ -455,6 +456,7 @@ router.put('/:id(\\d+)', authenticateToken, requireAdminOrFaculty, async (req, r
 // Update task status (Admin/Faculty only, numeric)
 router.patch('/:id(\\d+)/status', authenticateToken, requireAdminOrFaculty, async (req, res) => {
   try {
+    await assertActiveTermWrite(req);
     const { id } = req.params;
     const { status } = req.body;
 
@@ -489,6 +491,7 @@ router.patch('/:id(\\d+)/status', authenticateToken, requireAdminOrFaculty, asyn
 // Delete task (Admin/Faculty only, numeric)
 router.delete('/:id(\\d+)', authenticateToken, requireAdminOrFaculty, async (req, res) => {
   try {
+    await assertActiveTermWrite(req);
     const { id } = req.params;
 
     const existingRes = await db.query('SELECT created_by FROM tasks WHERE id = $1', [Number(id)]);

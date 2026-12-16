@@ -86,6 +86,9 @@ router.post('/login', async (req, res) => {
       email: user.email,
       role: roleUpper,
       department: null,
+      yearLevel: user.year_level ?? null,
+      year_level: user.year_level ?? null,
+      section: user.section || null,
       yearSection: user.section || null,
       advisedSections,
     };
@@ -125,7 +128,7 @@ router.post('/register', authenticateToken, async (req, res) => {
     const insertResult = await db.query(
       `INSERT INTO users (student_id, first_name, last_name, email, role, section, year_level, password_hash)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       RETURNING id, student_id, first_name, last_name, email, role, section, created_at`,
+       RETURNING id, student_id, first_name, last_name, email, role, section, year_level, created_at`,
       [
         input.student_id || null,
         input.first_name,
@@ -147,6 +150,9 @@ router.post('/register', authenticateToken, async (req, res) => {
       email: created.email,
       role: (created.role || '').toUpperCase(),
       department: null,
+      yearLevel: created.year_level ?? null,
+      year_level: created.year_level ?? null,
+      section: created.section || null,
       yearSection: created.section || null,
       createdAt: created.created_at
     };
@@ -168,8 +174,25 @@ router.post('/logout', (req, res) => {
 });
 
 // Get current user
-router.get('/me', authenticateToken, (req, res) => {
-  res.json({ user: req.user });
+router.get('/me', authenticateToken, async (req, res) => {
+  try {
+    const { rows } = await db.query(
+      'SELECT year_level, section FROM users WHERE id = $1 LIMIT 1',
+      [req.user.id]
+    );
+    const profile = rows[0] || {};
+    res.json({
+      user: {
+        ...req.user,
+        yearLevel: profile.year_level ?? null,
+        year_level: profile.year_level ?? null,
+        section: profile.section || null,
+        yearSection: profile.section || null,
+      },
+    });
+  } catch (error) {
+    res.json({ user: req.user });
+  }
 });
 
 // Profile alias for frontend compatibility
