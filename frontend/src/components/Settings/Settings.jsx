@@ -376,28 +376,28 @@ const Settings = () => {
                   </p>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 {meMeta.schoolId && (
                   <button
                     type="button"
                     onClick={handleCopyId}
                     title="Copy ID"
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-muted/60 hover:bg-muted text-muted-foreground border border-border/60 transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs whitespace-nowrap bg-muted/60 hover:bg-muted text-muted-foreground border border-border/60 transition-colors cursor-pointer"
                   >
-                    <Hash className="w-3.5 h-3.5" />
+                    <Hash className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                     <span className="font-mono text-foreground">{meMeta.schoolId}</span>
                     {copiedId ? (
                       <span className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400 font-medium ml-0.5">
                         <Check className="w-3 h-3" /> Copied
                       </span>
                     ) : (
-                      <Copy className="w-3 h-3 ml-0.5 opacity-70" />
+                      <Copy className="w-3 h-3 ml-0.5 opacity-70 shrink-0" />
                     )}
                   </button>
                 )}
                 {(meMeta.yearLevel || meMeta.yearSection) && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-muted/60 text-muted-foreground border border-border/60">
-                    <GraduationCap className="w-3.5 h-3.5" />
+                  <span className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs whitespace-nowrap bg-muted/60 text-muted-foreground border border-border/60">
+                    <GraduationCap className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                     <span className="text-foreground">
                       {[meMeta.yearLevel ? `Year ${meMeta.yearLevel}` : '', meMeta.yearSection ? `Section ${meMeta.yearSection}` : '']
                         .filter(Boolean)
