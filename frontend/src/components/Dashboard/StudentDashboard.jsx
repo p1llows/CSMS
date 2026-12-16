@@ -197,23 +197,14 @@ const StudentDashboard = ({ onNavigate }) => {
               <span className="text-xs font-semibold text-primary">
                 Remaining Hours
               </span>
-              <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
-                  remaining > 0
-                    ? 'bg-primary text-primary-foreground'
-                    : 'bg-primary/15 text-primary'
-                }`}
-              >
-                <Clock className="w-3 h-3" />
-                {remaining > 0 ? 'Due' : 'Cleared'}
-              </span>
+              <Clock className="w-4 h-4 text-primary shrink-0" />
             </div>
             <p className="mt-2.5 sm:mt-3 text-2xl sm:text-3xl font-bold tracking-tight tabular-nums text-primary">
               {remaining}
               <span className="text-sm sm:text-base font-normal opacity-80 ml-1">hrs</span>
             </p>
-            <p className="mt-1 text-[11px] sm:text-xs font-medium text-primary/80">
-              {remaining <= 0 ? 'All cleared' : 'Hours left to complete'}
+            <p className="mt-1 text-[11px] sm:text-xs text-muted-foreground">
+              {remaining <= 0 ? 'All cleared' : 'Hours to complete'}
             </p>
           </CardContent>
         </Card>
