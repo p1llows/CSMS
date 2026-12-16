@@ -18,7 +18,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 
 import { useAuth } from '../../context/AuthContext.jsx';
-import { cn } from '../../lib/utils';
+import { cn, getInitials } from '../../lib/utils';
 
 const Sidebar = ({ activeTab, setActiveTab }) => {
   const { user, logout } = useAuth();
@@ -171,12 +171,7 @@ const Sidebar = ({ activeTab, setActiveTab }) => {
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 bg-white/20 border border-white/35 rounded-full flex items-center justify-center shrink-0">
             <span className="text-white text-xs font-semibold">
-              {((user?.name || '')
-                .split(' ')
-                .filter(Boolean)
-                .slice(0, 2)
-                .map(w => w[0])
-                .join('') || 'U').toUpperCase()}
+              {getInitials(user?.name, user?.firstName ?? user?.first_name, user?.lastName ?? user?.last_name)}
             </span>
           </div>
           <div className="min-w-0">

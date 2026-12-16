@@ -23,7 +23,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useTerm } from '../../context/TermContext.jsx';
-import { cn } from '../../lib/utils';
+import { cn, getInitials } from '../../lib/utils';
 import ThemeToggle from './ThemeToggle.jsx';
 
 const MOBILE_TAB_TITLES = {
@@ -230,12 +230,7 @@ const MobileSidebar = ({ activeTab, setActiveTab, onSwitchView }) => {
               <div className="flex items-center space-x-3">
                 <div className="w-10 h-10 bg-white/20 border border-white/35 rounded-full flex items-center justify-center">
                   <span className="text-white font-semibold">
-                    {((user?.name || '')
-                      .split(' ')
-                      .filter(Boolean)
-                      .slice(0, 2)
-                      .map(w => w[0])
-                      .join('') || 'U').toUpperCase()}
+                    {getInitials(user?.name, user?.firstName ?? user?.first_name, user?.lastName ?? user?.last_name)}
                   </span>
                 </div>
                 <div className="min-w-0">

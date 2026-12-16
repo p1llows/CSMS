@@ -23,6 +23,7 @@ import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from '@
 
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useTerm } from '../../context/TermContext.jsx';
+import { getInitials } from '../../lib/utils';
 
 const initialForm = {
   first_name: '',
@@ -659,7 +660,7 @@ const UserManagement = () => {
                 const yearLevel = (u.yearLevel ?? u.year_level ?? null);
                 const section = u.section ?? u.yearSection ?? '';
                 const displayName = (u.name || `${u.first_name || ''} ${u.last_name || ''}`).trim();
-                const initials = (displayName.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('') || 'U').toUpperCase();
+                const initials = getInitials(displayName, u.first_name, u.last_name);
                 const roleBadgeClass =
                   role === 'ADMIN'
                     ? 'bg-primary/15 text-primary'

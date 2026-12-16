@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 import { useAuth } from '../../context/AuthContext.jsx';
+import { getInitials } from '../../lib/utils';
 import { useTerm } from '../../context/TermContext.jsx';
 import { useTheme } from '../../context/ThemeContext.jsx';
 
@@ -283,14 +284,7 @@ const Settings = () => {
   };
 
   const displayFullName = [profile.first_name, profile.middle_name, profile.last_name].filter(Boolean).join(' ').trim();
-  const initials = (
-    (displayFullName || user?.name || '')
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((w) => w[0])
-      .join('') || 'U'
-  ).toUpperCase();
+  const initials = getInitials(displayFullName || user?.name, profile.first_name, profile.last_name);
 
   const cardClass =
     'p-5 sm:p-6 space-y-5 rounded-2xl border border-border/60 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.03)] dark:shadow-none';
