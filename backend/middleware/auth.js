@@ -42,7 +42,7 @@ const authenticateToken = async (req, res, next) => {
     const baseRole = (dbUser.role || '').toUpperCase();
     const isSbo = Boolean(dbUser.is_sbo) && baseRole === 'STUDENT';
     const requestedView = String(req.headers['x-csms-view'] || '').toLowerCase();
-    const roleUpper = isSbo ? (requestedView === 'student' ? 'STUDENT' : 'ADMIN') : baseRole;
+    const roleUpper = isSbo ? (requestedView === 'admin' ? 'ADMIN' : 'STUDENT') : baseRole;
     const advisedSections = roleUpper === 'FACULTY' ? await getAdvisedSections(dbUser.id) : [];
 
     // Map to frontend-expected shape

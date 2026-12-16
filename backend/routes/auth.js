@@ -79,7 +79,7 @@ router.post('/login', async (req, res) => {
     const baseRole = (user.role || '').toUpperCase();
     const isSbo = Boolean(user.is_sbo) && baseRole === 'STUDENT';
     const requestedView = String(req.headers['x-csms-view'] || '').toLowerCase();
-    const roleUpper = isSbo ? (requestedView === 'student' ? 'STUDENT' : 'ADMIN') : baseRole;
+    const roleUpper = isSbo ? (requestedView === 'admin' ? 'ADMIN' : 'STUDENT') : baseRole;
     const advisedSections = roleUpper === 'FACULTY' ? await getAdvisedSections(user.id) : [];
 
     // Map to frontend-expected shape while hiding password

@@ -8,9 +8,9 @@ const AuthContext = createContext();
 const getStoredViewMode = () => {
   try {
     const v = localStorage.getItem('csms_view_mode');
-    return v === 'student' ? 'student' : 'admin';
+    return v === 'admin' ? 'admin' : 'student';
   } catch {
-    return 'admin';
+    return 'student';
   }
 };
 
@@ -101,8 +101,8 @@ export const AuthProvider = ({ children }) => {
       try {
         localStorage.removeItem('csms_view_mode');
       } catch {}
-      axios.defaults.headers.common['x-csms-view'] = 'admin';
-      setViewMode('admin');
+      axios.defaults.headers.common['x-csms-view'] = 'student';
+      setViewMode('student');
       setUser(null);
     }
   };
