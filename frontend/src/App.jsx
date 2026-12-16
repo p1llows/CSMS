@@ -1,5 +1,6 @@
 import axios from 'axios';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import toast, { Toaster } from 'react-hot-toast';
 import { BrowserRouter as Router } from 'react-router-dom';
 
 import { Card, CardContent } from '@/components/ui/card';
@@ -29,8 +30,10 @@ import PoliciesSettings from './components/Admin/PoliciesSettings.jsx';
 import AnnouncementsManager from './components/Admin/AnnouncementsManager.jsx';
 import ExportsAndTerm from './components/Admin/ExportsAndTerm.jsx';
 
+const STUDENT_TABS = new Set(['dashboard', 'events', 'calendar', 'attendance', 'tasks', 'settings']);
+
 const MainApp = () => {
-  const { user, loading } = useAuth();
+  const { user, loading, toggleViewMode } = useAuth();
   const { selectedTerm, selectedTermId, isArchivedView, resetToActiveTerm } = useTerm();
   const [announcement, setAnnouncement] = useState(null);
   const [activeTab, setActiveTab] = useState(() => {
@@ -58,6 +61,28 @@ const MainApp = () => {
       } catch {}
     }
   }, [user]);
+
+  const handleSwitchView = useCallback(() => {
+    const nextMode = toggleViewMode();
+    if (!nextMode) return;
+    if (nextMode === 'student' && !STUDENT_TABS.has(activeTab)) {
+      setActiveTab('dashboard');
+    }
+    toast.success(nextMode === 'student' ? 'Switched to Student View' : 'Switched to Admin View');
+  }, [toggleViewMode, activeTab]);
+
+  // Global Alt + A shortcut for SBO officers to toggle Admin <-> Student View
+  useEffect(() => {
+    if (!user?.isSbo) return;
+    const onKeyDown = (e) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key.toLowerCase() === 'a' || e.code === 'KeyA')) {
+        e.preventDefault();
+        handleSwitchView();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [user?.isSbo, handleSwitchView]);
 
   useEffect(() => {
     const loadAnnouncement = async () => {
@@ -132,26 +157,26 @@ const MainApp = () => {
       case 'analytics':
         return (String(user.role || '').toUpperCase() === 'ADMIN')
           ? <AnalyticsDashboard />
-          : <AdminDashboard onNavigate={setActiveTab} />;
+          : (isStudent ? <StudentDashboard onNavigate={setActiveTab} /> : <AdminDashboard onNavigate={setActiveTab} />);
       case 'activity-logs':
         return (String(user.role || '').toUpperCase() === 'ADMIN')
           ? <ActivityLogs />
-          : <AdminDashboard onNavigate={setActiveTab} />;
+          : (isStudent ? <StudentDashboard onNavigate={setActiveTab} /> : <AdminDashboard onNavigate={setActiveTab} />);
       case 'policies':
         return (String(user.role || '').toUpperCase() === 'ADMIN')
           ? <PoliciesSettings />
-          : <AdminDashboard onNavigate={setActiveTab} />;
+          : (isStudent ? <StudentDashboard onNavigate={setActiveTab} /> : <AdminDashboard onNavigate={setActiveTab} />);
       case 'announcements':
         return (String(user.role || '').toUpperCase() === 'ADMIN')
           ? <AnnouncementsManager />
-          : <AdminDashboard onNavigate={setActiveTab} />;
+          : (isStudent ? <StudentDashboard onNavigate={setActiveTab} /> : <AdminDashboard onNavigate={setActiveTab} />);
       case 'exports-term':
         return (String(user.role || '').toUpperCase() === 'ADMIN')
           ? <ExportsAndTerm onNavigate={setActiveTab} />
-          : <AdminDashboard onNavigate={setActiveTab} />;
+          : (isStudent ? <StudentDashboard onNavigate={setActiveTab} /> : <AdminDashboard onNavigate={setActiveTab} />);
       case 'users':
       case 'students':
-        return <UserManagement />;
+        return isStudent ? <StudentDashboard onNavigate={setActiveTab} /> : <UserManagement />;
       case 'settings':
         return <Settings />;
       default:
@@ -165,7 +190,7 @@ const MainApp = () => {
     <div className="flex flex-col lg:flex-row h-[100dvh] overflow-hidden bg-background text-foreground">
       {/* Mobile Header and Sidebar */}
       <div className="lg:hidden shrink-0">
-        <MobileSidebar activeTab={activeTab} setActiveTab={setActiveTab} />
+        <MobileSidebar activeTab={activeTab} setActiveTab={setActiveTab} onSwitchView={handleSwitchView} />
       </div>
       
       {/* Desktop Sidebar */}
@@ -175,7 +200,7 @@ const MainApp = () => {
       
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
-        <TopBar activeTab={activeTab} />
+        <TopBar activeTab={activeTab} onSwitchView={handleSwitchView} />
         <main className="flex-1 overflow-y-auto overscroll-contain">
           <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto">
             {isArchivedView && selectedTerm && (
@@ -200,7 +225,7 @@ const MainApp = () => {
               </div>
             )}
             <AnnouncementBanner announcement={announcement} className="mb-5" />
-            <div key={`${activeTab}-${selectedTermId || 'active'}`}>
+            <div key={`${activeTab}-${selectedTermId || 'active'}-${user.role}`}>
               {renderContent()}
             </div>
           </div>
@@ -217,6 +242,29 @@ function App() {
         <AuthProvider>
           <TermProvider>
             <MainApp />
+            <Toaster
+              position="top-right"
+              containerStyle={{ top: 68 }}
+              toastOptions={{
+                style: {
+                  background: 'hsl(var(--card))',
+                  color: 'hsl(var(--card-foreground))',
+                  border: '1px solid hsl(var(--border))',
+                  fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif',
+                  borderRadius: '9999px',
+                  fontSize: '0.8125rem',
+                  fontWeight: 500,
+                  padding: '8px 14px',
+                  boxShadow: '0 4px 16px rgba(0, 0, 0, 0.08)',
+                },
+                success: {
+                  iconTheme: {
+                    primary: 'hsl(var(--primary))',
+                    secondary: 'hsl(var(--primary-foreground))',
+                  },
+                },
+              }}
+            />
           </TermProvider>
         </AuthProvider>
       </Router>

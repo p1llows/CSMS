@@ -33,7 +33,8 @@ const initialForm = {
   year_level: '',
   section: '',
   student_id: '',
-  advised_sections: []
+  advised_sections: [],
+  is_sbo: false
 };
 
 const formatSectionLabel = (s) => (s?.year_level ? `${s.year_level}-${s.section}` : s?.section || '');
@@ -58,7 +59,7 @@ const UserManagement = () => {
   // Edit modal state
   const [showEdit, setShowEdit] = useState(false);
   const [editUser, setEditUser] = useState(null);
-  const [editForm, setEditForm] = useState({ first_name: '', last_name: '', email: '', year_level: '', section: '', advised_sections: [] });
+  const [editForm, setEditForm] = useState({ first_name: '', last_name: '', email: '', year_level: '', section: '', advised_sections: [], is_sbo: false });
   const [availableSections, setAvailableSections] = useState([]);
   const [updating, setUpdating] = useState(false);
   const [updateError, setUpdateError] = useState(null);
@@ -349,6 +350,7 @@ const UserManagement = () => {
         section: createForm.role === 'STUDENT' && createForm.section ? createForm.section : undefined,
         year_level: createForm.role === 'STUDENT' && createForm.year_level ? Number(createForm.year_level) : undefined,
         advised_sections: createForm.role === 'FACULTY' ? createForm.advised_sections : undefined,
+        is_sbo: createForm.role === 'STUDENT' ? Boolean(createForm.is_sbo) : undefined,
         password: createForm.password,
         student_id: createForm.role === 'STUDENT' && createForm.student_id ? createForm.student_id : undefined,
       };
@@ -381,7 +383,8 @@ const UserManagement = () => {
       email: u.email || '',
       year_level: (u.yearLevel ?? u.year_level ?? '') || '',
       section: (u.section ?? u.yearSection ?? '') || '',
-      advised_sections: Array.isArray(u.advisedSections) ? u.advisedSections : []
+      advised_sections: Array.isArray(u.advisedSections) ? u.advisedSections : [],
+      is_sbo: Boolean(u.isSbo ?? u.is_sbo)
     });
     setShowEdit(true);
     setUpdateError(null);
@@ -457,6 +460,7 @@ const UserManagement = () => {
           : {
               year_level: editForm.year_level === '' ? null : Number(editForm.year_level),
               section: editForm.section === '' ? null : editForm.section,
+              ...(editRole === 'STUDENT' ? { is_sbo: Boolean(editForm.is_sbo) } : {}),
             }),
         first_name,
         last_name,
@@ -587,8 +591,8 @@ const UserManagement = () => {
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <div className="flex items-center justify-between sm:justify-end gap-3">
-          <div className="inline-flex items-center rounded-full bg-muted p-1">
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3">
+          <div className="inline-flex items-center rounded-full bg-muted p-1 max-w-full overflow-x-auto">
             {[
               { id: 'ALL', label: 'All' },
               { id: 'STUDENT', label: 'Students' },
@@ -671,9 +675,16 @@ const UserManagement = () => {
                     </TableCell>
                     <TableCell className="text-muted-foreground text-sm">{u.email}</TableCell>
                     <TableCell>
-                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold tracking-wide ${roleBadgeClass}`}>
-                        {role}
-                      </span>
+                      <div className="inline-flex items-center gap-1.5">
+                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold tracking-wide ${roleBadgeClass}`}>
+                          {role}
+                        </span>
+                        {(u.isSbo || u.is_sbo) && role === 'STUDENT' && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-wide bg-primary/15 text-primary">
+                            SBO
+                          </span>
+                        )}
+                      </div>
                     </TableCell>
                     <TableCell className="tabular-nums text-muted-foreground">{yearLevel ?? '—'}</TableCell>
                     <TableCell className="text-muted-foreground">
@@ -820,6 +831,22 @@ const UserManagement = () => {
                     <Label>School ID (optional)</Label>
                     <Input name="student_id" value={createForm.student_id} onChange={onCreateChange} placeholder="e.g. 2025-001" disabled={createForm.role !== 'STUDENT'} />
                   </div>
+                  {createForm.role === 'STUDENT' && (
+                    <label className="sm:col-span-2 flex items-start gap-2.5 rounded-xl border border-border/60 bg-muted/30 p-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(createForm.is_sbo)}
+                        onChange={(e) => setCreateForm((prev) => ({ ...prev, is_sbo: e.target.checked }))}
+                        className="mt-0.5 h-4 w-4 accent-primary"
+                      />
+                      <div>
+                        <div className="text-sm font-medium text-foreground">SBO Officer (Admin Access)</div>
+                        <div className="text-xs text-muted-foreground">
+                          Allows this student to switch between Admin View and Student View.
+                        </div>
+                      </div>
+                    </label>
+                  )}
                 </>
               )}
             </div>
@@ -997,6 +1024,22 @@ const UserManagement = () => {
                   <Label>Section</Label>
                   <Input value={editForm.section} onChange={(e) => setEditForm(prev => ({ ...prev, section: e.target.value }))} />
                 </div>
+                {(editUser?.role || '').toUpperCase() === 'STUDENT' && (
+                  <label className="flex items-start gap-2.5 rounded-xl border border-border/60 bg-muted/30 p-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editForm.is_sbo)}
+                      onChange={(e) => setEditForm((prev) => ({ ...prev, is_sbo: e.target.checked }))}
+                      className="mt-0.5 h-4 w-4 accent-primary"
+                    />
+                    <div>
+                      <div className="text-sm font-medium text-foreground">SBO Officer (Admin Access)</div>
+                      <div className="text-xs text-muted-foreground">
+                        Allows this student to switch between Admin View and Student View (Alt + A).
+                      </div>
+                    </div>
+                  </label>
+                )}
               </>
             )}
             <DialogFooter>

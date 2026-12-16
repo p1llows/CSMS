@@ -5,6 +5,18 @@ axios.defaults.withCredentials = true;
 
 const AuthContext = createContext();
 
+const getStoredViewMode = () => {
+  try {
+    const v = localStorage.getItem('csms_view_mode');
+    return v === 'student' ? 'student' : 'admin';
+  } catch {
+    return 'admin';
+  }
+};
+
+// Ensure initial requests (including /api/auth/profile) carry the view preference
+axios.defaults.headers.common['x-csms-view'] = getStoredViewMode();
+
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (!context) {
@@ -16,6 +28,7 @@ export const useAuth = () => {
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [viewMode, setViewMode] = useState(getStoredViewMode);
 
   useEffect(() => {
     // Remove any legacy token left in localStorage from older versions
@@ -67,18 +80,37 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  const toggleViewMode = () => {
+    if (!user?.isSbo) return null;
+    const nextMode = viewMode === 'admin' ? 'student' : 'admin';
+    try {
+      localStorage.setItem('csms_view_mode', nextMode);
+    } catch {}
+    axios.defaults.headers.common['x-csms-view'] = nextMode;
+    setViewMode(nextMode);
+    setUser((prev) => (prev ? { ...prev, role: nextMode === 'student' ? 'STUDENT' : 'ADMIN' } : prev));
+    return nextMode;
+  };
+
   const logout = async () => {
     try {
       await axios.post('/api/auth/logout');
     } catch {
       // Ignore network errors during logout; clear client state regardless
     } finally {
+      try {
+        localStorage.removeItem('csms_view_mode');
+      } catch {}
+      axios.defaults.headers.common['x-csms-view'] = 'admin';
+      setViewMode('admin');
       setUser(null);
     }
   };
 
   const value = {
     user,
+    viewMode,
+    toggleViewMode,
     login,
     register,
     logout,

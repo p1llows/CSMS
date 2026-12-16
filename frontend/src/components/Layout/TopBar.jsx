@@ -1,4 +1,4 @@
-import { Archive, CalendarDays, Check, ChevronDown } from 'lucide-react';
+import { Archive, ArrowLeftRight, CalendarDays, Check, ChevronDown } from 'lucide-react';
 import React from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -31,8 +31,8 @@ const TAB_TITLES = {
   settings: 'Settings',
 };
 
-const TopBar = ({ activeTab }) => {
-  const { user } = useAuth();
+const TopBar = ({ activeTab, onSwitchView }) => {
+  const { user, viewMode } = useAuth();
   const { allTerms, selectedTerm, isArchivedView, selectTerm } = useTerm();
 
   const title = TAB_TITLES[activeTab] || 'Dashboard';
@@ -106,6 +106,17 @@ const TopBar = ({ activeTab }) => {
       </div>
 
       <div className="flex items-center gap-2">
+        {user?.isSbo && (
+          <button
+            type="button"
+            onClick={onSwitchView}
+            title="Switch between Admin View and Student View"
+            className="inline-flex items-center gap-1.5 h-7 px-3 rounded-full bg-primary/10 hover:bg-primary/15 text-primary border border-primary/25 text-xs font-medium transition-colors"
+          >
+            <ArrowLeftRight className="w-3.5 h-3.5" />
+            <span>{viewMode === 'student' ? 'Student View' : 'Admin View'}</span>
+          </button>
+        )}
         <ThemeToggle className="h-8 w-8 rounded-full hover:bg-muted" />
         {roleLabel && (
           <span className="inline-flex items-center h-7 px-3 rounded-full bg-muted text-muted-foreground text-[11px] font-medium tracking-wider">
