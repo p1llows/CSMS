@@ -11,6 +11,7 @@ const userCreateSchema = z.object({
   // Student ID is optional to allow creating Admin/Faculty accounts without it
   student_id: z.string().min(1, 'School ID is required').optional(),
   first_name: z.string().min(1, 'First name is required'),
+  middle_name: z.string().nullable().optional(),
   last_name: z.string().min(1, 'Last name is required'),
   email: z.string().email('Invalid email format'),
   role: z.enum(['ADMIN', 'FACULTY', 'STUDENT']),
@@ -24,6 +25,7 @@ const userCreateSchema = z.object({
 // Partial schema for updates; used to update specific user fields (admin-only flows)
 const userUpdateSchema = z.object({
   first_name: z.string().optional(),
+  middle_name: z.string().nullable().optional(),
   last_name: z.string().optional(),
   email: z.string().email('Invalid email format').optional(),
   role: z.enum(['ADMIN', 'FACULTY', 'STUDENT']).optional(),

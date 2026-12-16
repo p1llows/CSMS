@@ -26,6 +26,7 @@ import { useTerm } from '../../context/TermContext.jsx';
 
 const initialForm = {
   first_name: '',
+  middle_name: '',
   last_name: '',
   email: '',
   password: '',
@@ -59,7 +60,7 @@ const UserManagement = () => {
   // Edit modal state
   const [showEdit, setShowEdit] = useState(false);
   const [editUser, setEditUser] = useState(null);
-  const [editForm, setEditForm] = useState({ first_name: '', last_name: '', email: '', year_level: '', section: '', advised_sections: [], is_sbo: false });
+  const [editForm, setEditForm] = useState({ first_name: '', middle_name: '', last_name: '', email: '', year_level: '', section: '', advised_sections: [], is_sbo: false });
   const [availableSections, setAvailableSections] = useState([]);
   const [updating, setUpdating] = useState(false);
   const [updateError, setUpdateError] = useState(null);
@@ -344,6 +345,7 @@ const UserManagement = () => {
 
       const payload = {
         first_name,
+        middle_name: (createForm.middle_name || '').trim() || undefined,
         last_name,
         email: createForm.email,
         role: (createForm.role || 'STUDENT').toUpperCase(),
@@ -379,6 +381,7 @@ const UserManagement = () => {
     const lastName = u.last_name ?? fallbackParts.slice(1).join(' ');
     setEditForm({
       first_name: firstName,
+      middle_name: (u.middleName ?? u.middle_name ?? '') || '',
       last_name: lastName,
       email: u.email || '',
       year_level: (u.yearLevel ?? u.year_level ?? '') || '',
@@ -463,6 +466,7 @@ const UserManagement = () => {
               ...(editRole === 'STUDENT' ? { is_sbo: Boolean(editForm.is_sbo) } : {}),
             }),
         first_name,
+        middle_name: (editForm.middle_name || '').trim() || null,
         last_name,
         ...(email ? { email } : {})
       };
@@ -794,6 +798,10 @@ const UserManagement = () => {
                 <Input name="first_name" value={createForm.first_name} onChange={onCreateChange} placeholder="e.g. Juan" required />
               </div>
               <div>
+                <Label>Middle Name (optional)</Label>
+                <Input name="middle_name" value={createForm.middle_name} onChange={onCreateChange} placeholder="e.g. Santos" />
+              </div>
+              <div>
                 <Label>Last Name</Label>
                 <Input name="last_name" value={createForm.last_name} onChange={onCreateChange} placeholder="e.g. Dela Cruz" required />
               </div>
@@ -996,10 +1004,14 @@ const UserManagement = () => {
           </DialogHeader>
           <form onSubmit={submitUpdate} className="space-y-4">
             {updateError && <div className="text-red-600 text-sm">{updateError}</div>}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <Label>First Name</Label>
                 <Input value={editForm.first_name} onChange={(e) => setEditForm(prev => ({ ...prev, first_name: e.target.value }))} placeholder="First name" required />
+              </div>
+              <div>
+                <Label>Middle Name</Label>
+                <Input value={editForm.middle_name} onChange={(e) => setEditForm(prev => ({ ...prev, middle_name: e.target.value }))} placeholder="Optional" />
               </div>
               <div>
                 <Label>Last Name</Label>
@@ -1035,7 +1047,7 @@ const UserManagement = () => {
                     <div>
                       <div className="text-sm font-medium text-foreground">SBO Officer (Admin Access)</div>
                       <div className="text-xs text-muted-foreground">
-                        Allows this student to switch between Admin View and Student View (Alt + A).
+                        Allows this student to switch between Admin View and Student View.
                       </div>
                     </div>
                   </label>

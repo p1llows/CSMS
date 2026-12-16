@@ -12,6 +12,13 @@ const { requireActiveTerm, resolveTerm } = require('../utils/termContext');
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
+let middleNameColumnEnsured = false;
+const ensureMiddleNameColumn = async () => {
+  if (middleNameColumnEnsured) return;
+  await db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS middle_name VARCHAR(100)');
+  middleNameColumnEnsured = true;
+};
+
 const normalizeUploadKey = (k) => (k || '').toString().trim().toLowerCase();
 
 const SUMMARY_ROW_PREFIX_RE = /^(bscs student directory|total records:|year level|1st year|2nd year|3rd year|4th year|unassigned year|grand total)/i;
@@ -59,9 +66,10 @@ function parseStudentUploadRow(raw) {
   }
 
   let first_name = '';
+  const middle_name = middleNameRaw || null;
   let last_name = '';
   if (firstNameRaw || lastNameRaw) {
-    first_name = [firstNameRaw, middleNameRaw].filter(Boolean).join(' ');
+    first_name = firstNameRaw;
     last_name = lastNameRaw;
   } else if (fullName) {
     const parts = fullName.split(/\s+/).filter(Boolean);
@@ -79,7 +87,7 @@ function parseStudentUploadRow(raw) {
     if (!Number.isNaN(n)) year_level = n;
   }
 
-  return { studentId, email, first_name, last_name, year_level, section };
+  return { studentId, email, first_name, middle_name, last_name, year_level, section };
 }
 
 async function hashPasswordsInBatches(items, rounds = 10, batchSize = 20) {
@@ -96,6 +104,7 @@ async function hashPasswordsInBatches(items, rounds = 10, batchSize = 20) {
 // Bulk sync students via Excel/CSV (Admin only)
 router.post('/bulk-sync', authenticateToken, requireAdmin, requireActiveTerm, upload.single('file'), async (req, res) => {
   try {
+    await ensureMiddleNameColumn();
     if (!req.file) {
       return res.status(400).json({ error: 'No file uploaded' });
     }
@@ -168,17 +177,18 @@ router.post('/bulk-sync', authenticateToken, requireAdmin, requireActiveTerm, up
     if (toUpdate.length > 0) {
       const values = [];
       const placeholders = toUpdate.map((item, idx) => {
-        const base = idx * 7;
+        const base = idx * 8;
         values.push(
           item.id,
           item.studentId,
           item.email,
           item.first_name,
+          item.middle_name,
           item.last_name,
           item.year_level,
           item.section
         );
-        return `($${base + 1}::int, $${base + 2}::varchar, $${base + 3}::varchar, $${base + 4}::varchar, $${base + 5}::varchar, $${base + 6}::int, $${base + 7}::varchar)`;
+        return `($${base + 1}::int, $${base + 2}::varchar, $${base + 3}::varchar, $${base + 4}::varchar, $${base + 5}::varchar, $${base + 6}::varchar, $${base + 7}::int, $${base + 8}::varchar)`;
       });
 
       await db.query(
@@ -187,11 +197,12 @@ router.post('/bulk-sync', authenticateToken, requireAdmin, requireActiveTerm, up
              student_id = v.student_id,
              email = v.email,
              first_name = v.first_name,
+             middle_name = v.middle_name,
              last_name = v.last_name,
              year_level = v.year_level,
              section = v.section,
              updated_at = CURRENT_TIMESTAMP
-         FROM (VALUES ${placeholders.join(', ')}) AS v(id, student_id, email, first_name, last_name, year_level, section)
+         FROM (VALUES ${placeholders.join(', ')}) AS v(id, student_id, email, first_name, middle_name, last_name, year_level, section)
          WHERE u.id = v.id`,
         values
       );
@@ -207,21 +218,22 @@ router.post('/bulk-sync', authenticateToken, requireAdmin, requireActiveTerm, up
       await hashPasswordsInBatches(toInsert, 10, 20);
       const values = [];
       const placeholders = toInsert.map((item, idx) => {
-        const base = idx * 7;
+        const base = idx * 8;
         values.push(
           item.studentId,
           item.email,
           item.password_hash,
           item.first_name,
+          item.middle_name,
           item.last_name,
           item.year_level,
           item.section
         );
-        return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, 'student', $${base + 6}, $${base + 7})`;
+        return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, 'student', $${base + 7}, $${base + 8})`;
       });
 
       const insertRes = await db.query(
-        `INSERT INTO users (student_id, email, password_hash, first_name, last_name, role, year_level, section)
+        `INSERT INTO users (student_id, email, password_hash, first_name, middle_name, last_name, role, year_level, section)
          VALUES ${placeholders.join(', ')}
          ON CONFLICT DO NOTHING
          RETURNING email`,
@@ -336,9 +348,11 @@ router.get('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
     const total = countRes.rows[0]?.total || 0;
 
     const sboSelect = isArchived ? 'false AS is_sbo' : 'COALESCE(is_sbo, false) AS is_sbo';
+    const middleSelect = isArchived ? 'NULL AS middle_name' : 'middle_name';
+    if (!isArchived) await ensureMiddleNameColumn();
 
     let selectSql = `
-      SELECT ${idSelect}, student_id, first_name, last_name, email, role, year_level, section, ${sboSelect}, created_at
+      SELECT ${idSelect}, student_id, first_name, ${middleSelect}, last_name, email, role, year_level, section, ${sboSelect}, created_at
       FROM ${tableName}
       ${whereClause}
       ORDER BY last_name ASC, first_name ASC
@@ -359,7 +373,7 @@ router.get('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
       return {
         id: u.id,
         schoolId: u.student_id,
-        name: [u.first_name, u.last_name].filter(Boolean).join(' ').trim(),
+        name: [u.first_name, u.middle_name, u.last_name].filter(Boolean).join(' ').trim(),
         email: u.email,
         role: roleUpper,
         department: null,
@@ -370,6 +384,8 @@ router.get('/', authenticateToken, requireAdminOrFaculty, async (req, res) => {
         is_sbo: Boolean(u.is_sbo) && roleUpper === 'STUDENT',
         createdAt: u.created_at,
         first_name: u.first_name,
+        middle_name: u.middle_name || '',
+        middleName: u.middle_name || '',
         last_name: u.last_name,
         student_id: u.student_id,
         section: u.section
@@ -447,15 +463,17 @@ router.post('/', authenticateToken, requireAdmin, requireActiveTerm, async (req,
 
     const password_hash = await bcrypt.hash(input.password, 12);
 
+    await ensureMiddleNameColumn();
     const isSboValue = input.role === 'STUDENT' ? Boolean(input.is_sbo) : false;
 
     const insertRes = await db.query(
-      `INSERT INTO users (student_id, first_name, last_name, email, role, section, year_level, is_sbo, password_hash)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       RETURNING id, student_id, first_name, last_name, email, role, year_level, section, is_sbo, created_at`,
+      `INSERT INTO users (student_id, first_name, middle_name, last_name, email, role, section, year_level, is_sbo, password_hash)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       RETURNING id, student_id, first_name, middle_name, last_name, email, role, year_level, section, is_sbo, created_at`,
       [
         input.student_id || null,
         input.first_name,
+        input.middle_name ? input.middle_name.trim() || null : null,
         input.last_name,
         input.email,
         input.role.toLowerCase(),
@@ -476,7 +494,11 @@ router.post('/', authenticateToken, requireAdmin, requireActiveTerm, async (req,
     const mappedUser = {
       id: created.id,
       schoolId: created.student_id,
-      name: [created.first_name, created.last_name].filter(Boolean).join(' ').trim(),
+      name: [created.first_name, created.middle_name, created.last_name].filter(Boolean).join(' ').trim(),
+      first_name: created.first_name,
+      middle_name: created.middle_name || '',
+      middleName: created.middle_name || '',
+      last_name: created.last_name,
       email: created.email,
       role: roleUpper,
       department: null,
@@ -516,6 +538,7 @@ router.post('/', authenticateToken, requireAdmin, requireActiveTerm, async (req,
 // Update user (Admin only)
 router.put('/:id', authenticateToken, requireAdmin, requireActiveTerm, async (req, res) => {
   try {
+    await ensureMiddleNameColumn();
     const { id } = req.params;
     const input = userUpdateSchema.parse(req.body);
 
@@ -526,6 +549,10 @@ router.put('/:id', authenticateToken, requireAdmin, requireActiveTerm, async (re
     if (input.first_name !== undefined) {
       updates.push(`first_name = $${paramIdx++}`);
       params.push(input.first_name);
+    }
+    if (input.middle_name !== undefined) {
+      updates.push(`middle_name = $${paramIdx++}`);
+      params.push(input.middle_name ? input.middle_name.trim() || null : null);
     }
     if (input.last_name !== undefined) {
       updates.push(`last_name = $${paramIdx++}`);
@@ -599,7 +626,7 @@ router.put('/:id', authenticateToken, requireAdmin, requireActiveTerm, async (re
       UPDATE users 
       SET ${updates.join(', ')} 
       WHERE id = $${paramIdx} 
-      RETURNING id, student_id, first_name, last_name, email, role, year_level, section, is_sbo, created_at
+      RETURNING id, student_id, first_name, middle_name, last_name, email, role, year_level, section, is_sbo, created_at
     `;
 
     const result = await db.query(updateSql, params);
@@ -619,7 +646,7 @@ router.put('/:id', authenticateToken, requireAdmin, requireActiveTerm, async (re
       await setAdvisedSections(updated.id, []);
     }
 
-    const updatedName = [updated.first_name, updated.last_name].filter(Boolean).join(' ').trim();
+    const updatedName = [updated.first_name, updated.middle_name, updated.last_name].filter(Boolean).join(' ').trim();
     logActivity({
       user: req.user,
       action: 'user.update',
@@ -646,6 +673,10 @@ router.put('/:id', authenticateToken, requireAdmin, requireActiveTerm, async (re
         yearLevel: updated.year_level ?? null,
         yearSection: updated.section || null,
         advisedSections,
+        first_name: updated.first_name,
+        middle_name: updated.middle_name || '',
+        middleName: updated.middle_name || '',
+        last_name: updated.last_name,
         isSbo: Boolean(updated.is_sbo) && roleUpper === 'STUDENT',
         is_sbo: Boolean(updated.is_sbo) && roleUpper === 'STUDENT',
         createdAt: updated.created_at
@@ -700,6 +731,7 @@ router.delete('/:id', authenticateToken, requireAdmin, requireActiveTerm, async 
 // Bulk upload students via Excel/CSV (Admin only)
 router.post('/bulk-upload', authenticateToken, requireAdmin, requireActiveTerm, upload.single('file'), async (req, res) => {
   try {
+    await ensureMiddleNameColumn();
     if (!req.file) {
       return res.status(400).json({ error: 'No file uploaded' });
     }
@@ -761,21 +793,22 @@ router.post('/bulk-upload', authenticateToken, requireAdmin, requireActiveTerm, 
     if (toInsert.length > 0) {
       const values = [];
       const placeholders = toInsert.map((item, idx) => {
-        const base = idx * 7;
+        const base = idx * 8;
         values.push(
           item.studentId,
           item.email,
           item.password_hash,
           item.first_name,
+          item.middle_name,
           item.last_name,
           item.year_level,
           item.section
         );
-        return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, 'student', $${base + 6}, $${base + 7})`;
+        return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, 'student', $${base + 7}, $${base + 8})`;
       });
 
       const insertRes = await db.query(
-        `INSERT INTO users (student_id, email, password_hash, first_name, last_name, role, year_level, section)
+        `INSERT INTO users (student_id, email, password_hash, first_name, middle_name, last_name, role, year_level, section)
          VALUES ${placeholders.join(', ')}
          ON CONFLICT DO NOTHING
          RETURNING student_id, email`,
