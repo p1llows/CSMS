@@ -22,6 +22,19 @@ A comprehensive web-based system for managing community service hours for BSCS s
 - Browse and apply for available tasks
 - Calendar view of upcoming events and flag-raising schedule
 
+### Attendance Keyboard Shortcuts (Mark Mode)
+When marking attendance in the **Mark** matrix view (including expanded 4-session columns), you can navigate and mark cells using the keyboard:
+
+| Key | Action |
+| --- | --- |
+| `↑` / `↓` / `←` / `→` | Move focus between student rows and event columns |
+| `Enter` | Toggle the focused cell (`Present` ↔ `Absent`) and advance down to the next student row |
+| `Space` | Toggle the focused cell in place without moving |
+| `Home` / `End` | Jump to the first or last event column in the current row |
+| `Esc` | Clear focus from the current cell |
+
+*Note: Locked cells (upcoming events, archived terms, or FRC-exempt sections) remain traversable with the arrow keys, but cannot be toggled.*
+
 ## Tech Stack
 
 - **Frontend:** React.js, Vite, Tailwind CSS, Radix UI
