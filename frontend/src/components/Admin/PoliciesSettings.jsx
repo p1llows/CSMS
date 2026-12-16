@@ -171,7 +171,7 @@ const PoliciesSettings = () => {
         <div>
           <h3 className="text-base font-semibold text-foreground">Workflow Rules</h3>
           <p className="text-sm text-muted-foreground mt-1">
-            Control attendance locking, half-day credit defaults, and whether students can submit completed tasks.
+            Control half-day credit defaults and whether students can submit completed tasks.
           </p>
         </div>
         <div className="lg:col-span-2">
@@ -192,7 +192,7 @@ const PoliciesSettings = () => {
                 </div>
               </label>
 
-              <label className="flex items-start gap-3 py-4 cursor-pointer">
+              <label className="flex items-start gap-3 pt-4 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={Boolean(policies.allow_student_logged_tasks)}
@@ -203,21 +203,6 @@ const PoliciesSettings = () => {
                   <div className="text-sm font-medium text-foreground">Allow Students to Log Completed Tasks</div>
                   <div className="text-xs text-muted-foreground mt-0.5">
                     Controls whether students see and can submit the Log Completed Task form.
-                  </div>
-                </div>
-              </label>
-
-              <label className="flex items-start gap-3 pt-4 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={Boolean(policies.lock_past_attendance)}
-                  onChange={(e) => setPolicies({ ...policies, lock_past_attendance: e.target.checked })}
-                  className="mt-1 h-4 w-4 accent-primary"
-                />
-                <div>
-                  <div className="text-sm font-medium text-foreground">Lock Past Event Attendance for Non-Admins</div>
-                  <div className="text-xs text-muted-foreground mt-0.5">
-                    Prevents faculty from modifying attendance for events prior to today.
                   </div>
                 </div>
               </label>

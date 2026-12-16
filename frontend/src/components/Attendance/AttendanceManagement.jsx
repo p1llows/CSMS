@@ -1245,7 +1245,7 @@ const AttendanceManagement = () => {
                     {students.map((student) => renderStudentRow(student, false))}
                   </React.Fragment>
                 ))
-              ) : modePrefix !== 'print' ? (
+              ) : (modePrefix !== 'print' && !searchTerm.trim()) ? (
                 currentSectionItem && (
                   <React.Fragment key={`${modePrefix}-year-${currentSectionItem.year}-sec-${currentSectionItem.section}`}>
                     <tr className="bg-muted">
@@ -1287,7 +1287,7 @@ const AttendanceManagement = () => {
             </tbody>
           </table>
         </div>
-        {!isStudentRole && modePrefix !== 'print' && paginatedSectionItems.length > 0 && (
+        {!isStudentRole && modePrefix !== 'print' && !searchTerm.trim() && paginatedSectionItems.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-border/60 bg-card print:hidden">
             <div className="text-xs text-muted-foreground">
               Showing{' '}
