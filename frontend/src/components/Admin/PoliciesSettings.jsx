@@ -17,7 +17,10 @@ const PoliciesSettings = () => {
     allow_student_logged_tasks: true,
     max_impromptu_hours: 8,
     lock_past_attendance: false,
+    frc_exempt_sections: [],
   });
+  const [availableSections, setAvailableSections] = useState([]);
+  const [loadingSections, setLoadingSections] = useState(true);
   const [savingPolicies, setSavingPolicies] = useState(false);
   const [policyError, setPolicyError] = useState('');
   const [policySuccess, setPolicySuccess] = useState('');
@@ -29,7 +32,67 @@ const PoliciesSettings = () => {
     axios.get('/api/settings/policies')
       .then((res) => { if (res.data) setPolicies((prev) => ({ ...prev, ...res.data })); })
       .catch((err) => console.error('Failed to fetch policies:', err));
+
+    axios.get('/api/users/sections')
+      .then((res) => setAvailableSections(res.data?.sections || []))
+      .catch((err) => console.error('Failed to fetch sections:', err))
+      .finally(() => setLoadingSections(false));
   }, []);
+
+  const makeSecKey = (yearLevel, section) =>
+    `${yearLevel ?? ''}|${String(section || '').trim().toLowerCase()}`;
+
+  const exemptList = Array.isArray(policies.frc_exempt_sections) ? policies.frc_exempt_sections : [];
+  const exemptKeySet = new Set(exemptList.map((s) => makeSecKey(s.year_level, s.section)));
+
+  const toggleSectionExempt = (yearLevel, section) => {
+    const key = makeSecKey(yearLevel, section);
+    const exists = exemptKeySet.has(key);
+    const next = exists
+      ? exemptList.filter((s) => makeSecKey(s.year_level, s.section) !== key)
+      : [...exemptList, { year_level: yearLevel ?? null, section: String(section || '').trim() }];
+    setPolicies({ ...policies, frc_exempt_sections: next });
+  };
+
+  const setYearExempt = (yearLevel, yearSections, shouldExempt) => {
+    const yearKeys = new Set(yearSections.map((s) => makeSecKey(s.year_level, s.section)));
+    const remaining = exemptList.filter((s) => !yearKeys.has(makeSecKey(s.year_level, s.section)));
+    const next = shouldExempt
+      ? [
+          ...remaining,
+          ...yearSections.map((s) => ({
+            year_level: s.year_level ?? null,
+            section: String(s.section || '').trim(),
+          })),
+        ]
+      : remaining;
+    setPolicies({ ...policies, frc_exempt_sections: next });
+  };
+
+  // Merge live sections with any already-saved exempt sections so saved rules remain visible
+  const mergedSectionsMap = new Map();
+  [...availableSections, ...exemptList].forEach((item) => {
+    const sec = String(item?.section || '').trim();
+    if (!sec) return;
+    const yr = item?.year_level ?? null;
+    const key = makeSecKey(yr, sec);
+    if (!mergedSectionsMap.has(key)) {
+      mergedSectionsMap.set(key, { year_level: yr, section: sec });
+    }
+  });
+
+  const sectionsByYear = Array.from(mergedSectionsMap.values()).reduce((acc, item) => {
+    const yrKey = item.year_level ?? 'Unassigned';
+    if (!acc[yrKey]) acc[yrKey] = [];
+    acc[yrKey].push(item);
+    return acc;
+  }, {});
+
+  const sortedYearKeys = Object.keys(sectionsByYear).sort((a, b) => {
+    if (a === 'Unassigned') return 1;
+    if (b === 'Unassigned') return -1;
+    return Number(a) - Number(b);
+  });
 
   const savePolicies = async () => {
     setSavingPolicies(true);
@@ -159,8 +222,103 @@ const PoliciesSettings = () => {
                 </div>
               </label>
             </fieldset>
+          </Card>
+        </div>
+      </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+      {/* Section 3: FRC Section Exemptions */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start pt-6 border-t border-border/60">
+        <div>
+          <h3 className="text-base font-semibold text-foreground">FRC Section Exemptions</h3>
+          <p className="text-sm text-muted-foreground mt-1">
+            Select Year &amp; Section groups not required to attend FRC events (e.g., no FRC or no 8:00 AM class). Exempt students receive 0h penalty for FRC events.
+          </p>
+        </div>
+        <div className="lg:col-span-2">
+          <Card className={cardClass}>
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border/60">
+              <div>
+                <div className="text-sm font-medium text-foreground">Exempt Sections for FRC</div>
+                <div className="text-xs text-muted-foreground mt-0.5">
+                  {exemptList.length === 0
+                    ? 'No sections are currently exempt.'
+                    : `${exemptList.length} section${exemptList.length === 1 ? '' : 's'} currently exempt from FRC`}
+                </div>
+              </div>
+              {exemptList.length > 0 && !isArchivedView && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setPolicies({ ...policies, frc_exempt_sections: [] })}
+                  className="h-7 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  Clear All
+                </Button>
+              )}
+            </div>
+
+            <fieldset disabled={isArchivedView} className="space-y-4 disabled:opacity-60">
+              {loadingSections ? (
+                <div className="text-xs text-muted-foreground py-2">Loading sections...</div>
+              ) : sortedYearKeys.length === 0 ? (
+                <div className="text-xs text-muted-foreground py-2">
+                  No student sections found yet. Sections appear automatically once students are added.
+                </div>
+              ) : (
+                sortedYearKeys.map((yrKey) => {
+                  const yearSections = [...sectionsByYear[yrKey]].sort((a, b) =>
+                    a.section.localeCompare(b.section)
+                  );
+                  const allYearExempt = yearSections.every((s) =>
+                    exemptKeySet.has(makeSecKey(s.year_level, s.section))
+                  );
+                  const yearLabel = yrKey === 'Unassigned' ? 'Unassigned Year' : `Year Level ${yrKey}`;
+
+                  return (
+                    <div key={yrKey} className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                          {yearLabel}
+                        </span>
+                        {!isArchivedView && (
+                          <button
+                            type="button"
+                            onClick={() => setYearExempt(yrKey === 'Unassigned' ? null : Number(yrKey), yearSections, !allYearExempt)}
+                            className="text-xs font-medium text-primary hover:underline"
+                          >
+                            {allYearExempt ? 'Clear' : 'Select All'}
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {yearSections.map((s) => {
+                          const key = makeSecKey(s.year_level, s.section);
+                          const isExempt = exemptKeySet.has(key);
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => toggleSectionExempt(s.year_level, s.section)}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+                                isExempt
+                                  ? 'bg-primary text-primary-foreground border-primary shadow-xs'
+                                  : 'bg-background text-foreground border-border hover:bg-muted/60'
+                              }`}
+                            >
+                              <span>Section {s.section}</span>
+                              {isExempt && <Check className="w-3 h-3" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </fieldset>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border/60">
               <div className="text-xs">
                 {policyError && <span className="text-destructive">{policyError}</span>}
                 {policySuccess && (

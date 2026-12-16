@@ -3,6 +3,7 @@ const db = require('../config/database');
 const { authenticateToken, requireAdminOrFaculty } = require('../middleware/auth');
 const { dateRangeSchema } = require('../utils/validation');
 const { computeEventPenaltyDelta } = require('../utils/eventPenalty');
+const { DEFAULT_POLICIES, getSetting, buildExemptSectionSet, isStudentFrcExempt } = require('../utils/appSettings');
 const { resolveTerm } = require('../utils/termContext');
 
 const router = express.Router();
@@ -13,6 +14,8 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
     dateRangeSchema.parse(req.query);
     const { term, isArchived } = await resolveTerm(req);
     const termId = term.id;
+    const policies = await getSetting('app_policies', DEFAULT_POLICIES);
+    const exemptSet = buildExemptSectionSet(policies.frc_exempt_sections);
 
     // 1. Fetch events and their attendance records
     const [eventsRes, attendanceRes, renderedRes, penaltyRes, studentCountRes, topAbsencesRes] = await Promise.all([
@@ -100,19 +103,34 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
       engagementRate = Math.round(((engagedRes.rows[0]?.count || 0) / studentCount) * 100);
     }
 
-    // 2) FRC Compliance Rate (past & today FRC events only)
-    const frcEventIds = pastEvents.filter(e => (e.type || '').toString().toUpperCase() === 'FRC').map(e => e.id);
+    const studentsListRes = isArchived
+      ? await db.query(`SELECT user_id AS id, year_level, section FROM term_users WHERE term_id = $1 AND LOWER(role) = 'student'`, [termId])
+      : await db.query(`SELECT id, year_level, section FROM users WHERE LOWER(role) = 'student'`);
+    const studentsList = studentsListRes.rows;
+    const studentById = new Map(studentsList.map((s) => [s.id, s]));
+
+    // 2) FRC Compliance Rate (past & today FRC events only, excluding exempt sections)
+    const frcEvents = pastEvents.filter(e => (e.type || '').toString().toUpperCase() === 'FRC');
+    const frcEventIds = frcEvents.map(e => e.id);
+    const nonExemptFrcCount = frcEvents.reduce(
+      (sum, ev) => sum + studentsList.filter((s) => !isStudentFrcExempt(s, ev, exemptSet)).length,
+      0
+    );
     let frcComplianceRate = 0;
-    if (frcEventIds.length > 0 && studentCount > 0) {
+    if (frcEventIds.length > 0 && nonExemptFrcCount > 0) {
       const frcPresentRes = await db.query(`
-        SELECT COUNT(*)::int AS count
+        SELECT a.user_id, a.event_id
         FROM attendance a
         JOIN events e ON a.event_id = e.id
         JOIN users u ON a.user_id = u.id
         WHERE LOWER(a.status) = 'present' AND UPPER(e.type) = 'FRC' AND LOWER(u.role) = 'student'
           AND e.id = ANY($1::int[])
       `, [frcEventIds]);
-      frcComplianceRate = Math.round(((frcPresentRes.rows[0]?.count || 0) / (frcEventIds.length * studentCount)) * 100);
+      const validPresentCount = frcPresentRes.rows.filter((r) => {
+        const st = studentById.get(r.user_id);
+        return st ? !isStudentFrcExempt(st, { type: 'FRC' }, exemptSet) : true;
+      }).length;
+      frcComplianceRate = Math.round((validPresentCount / nonExemptFrcCount) * 100);
     }
 
     // 3) Task Fulfillment Rate
@@ -138,15 +156,13 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
         (e.is_mandatory === false && Number(e.deduction_hours || 0) > 0)
     );
     if (relevantEvents.length > 0) {
-      const studentsRes = isArchived
-        ? await db.query(`SELECT user_id AS id FROM term_users WHERE term_id = $1 AND LOWER(role) = 'student'`, [termId])
-        : await db.query(`SELECT id FROM users WHERE LOWER(role) = 'student'`);
-      const students = studentsRes.rows;
+      const students = studentsList;
       const netPenaltyByStudent = new Map(students.map((s) => [s.id, 0]));
       for (const ev of relevantEvents) {
         const records = attendanceByEvent.get(ev.id) || [];
         const recByUser = new Map(records.map((a) => [a.user_id, a]));
         for (const s of students) {
+          if (isStudentFrcExempt(s, ev, exemptSet)) continue;
           const delta = computeEventPenaltyDelta(ev, recByUser.get(s.id) || null);
           if (delta !== 0) {
             netPenaltyByStudent.set(s.id, (netPenaltyByStudent.get(s.id) || 0) + delta);
@@ -193,18 +209,11 @@ router.get('/overview', authenticateToken, requireAdminOrFaculty, async (req, re
       const ph = Number(ev.penalty_hours || 0);
       if (!ph || ph <= 0) continue;
       const records = attendanceByEvent.get(ev.id) || [];
+      const recByUser = new Map(records.map((a) => [a.user_id, a]));
       let totalEventPenalty = 0;
-      if (ev.is_multi_session && ev.allow_half_credit) {
-        const recordedPenalties = records.reduce(
-          (acc, rec) => acc + Math.max(0, computeEventPenaltyDelta(ev, rec)),
-          0
-        );
-        const unrecordedCount = Math.max(0, studentCount - records.length);
-        totalEventPenalty = recordedPenalties + unrecordedCount * ph;
-      } else {
-        const present = records.filter(a => (a.status || '').toLowerCase() === 'present').length;
-        const absentCount = Math.max(0, studentCount - present);
-        totalEventPenalty = absentCount * ph;
+      for (const s of studentsList) {
+        if (isStudentFrcExempt(s, ev, exemptSet)) continue;
+        totalEventPenalty += Math.max(0, computeEventPenaltyDelta(ev, recByUser.get(s.id) || null));
       }
       if (totalEventPenalty <= 0) continue;
       const key = new Date(ev.event_date).toISOString().slice(0, 10);

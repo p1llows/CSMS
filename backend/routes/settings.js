@@ -331,6 +331,15 @@ const policiesSchema = z.object({
   allow_student_logged_tasks: z.coerce.boolean(),
   max_impromptu_hours: z.coerce.number().int().min(1).max(100),
   lock_past_attendance: z.coerce.boolean(),
+  frc_exempt_sections: z
+    .array(
+      z.object({
+        year_level: z.coerce.number().int().nullable().optional().default(null),
+        section: z.string().trim().min(1).max(50),
+      })
+    )
+    .optional()
+    .default([]),
 });
 
 // GET /api/settings/policies

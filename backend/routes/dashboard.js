@@ -2,6 +2,7 @@ const express = require('express');
 const db = require('../config/database');
 const { authenticateToken } = require('../middleware/auth');
 const { computeEventPenaltyDelta } = require('../utils/eventPenalty');
+const { DEFAULT_POLICIES, getSetting, buildExemptSectionSet, isStudentFrcExempt } = require('../utils/appSettings');
 const { resolveTerm } = require('../utils/termContext');
 
 const router = express.Router();
@@ -14,6 +15,8 @@ router.get('/', authenticateToken, async (req, res) => {
     const user = req.user;
     const { term, isArchived } = await resolveTerm(req);
     const termId = term.id;
+    const policies = await getSetting('app_policies', DEFAULT_POLICIES);
+    const exemptSet = buildExemptSectionSet(policies.frc_exempt_sections);
 
     // Upcoming events
     const upcomingEventsRes = await db.query(`
@@ -69,8 +72,8 @@ router.get('/', authenticateToken, async (req, res) => {
         db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE term_id = $1 AND LOWER(type) = 'task'`, [termId]),
         db.query(`SELECT COALESCE(SUM(hours), 0)::int AS total FROM service_hours WHERE term_id = $1 AND LOWER(type) = 'penalty'`, [termId]),
         isArchived
-          ? db.query(`SELECT user_id AS id FROM term_users WHERE term_id = $1 AND LOWER(role) = 'student'`, [termId])
-          : db.query(`SELECT id FROM users WHERE LOWER(role) = 'student'`),
+          ? db.query(`SELECT user_id AS id, year_level, section FROM term_users WHERE term_id = $1 AND LOWER(role) = 'student'`, [termId])
+          : db.query(`SELECT id, year_level, section FROM users WHERE LOWER(role) = 'student'`),
         db.query(`
           SELECT e.id, e.type, e.penalty_hours, e.deduction_hours,
                  COALESCE(e.is_mandatory, true) AS is_mandatory,
@@ -159,6 +162,7 @@ router.get('/', authenticateToken, async (req, res) => {
         for (const ev of eventsForPenalty) {
           const recByUser = new Map((ev.attendance_records || []).map(r => [r.user_id, r]));
           for (const s of students) {
+            if (isStudentFrcExempt(s, ev, exemptSet)) continue;
             const delta = computeEventPenaltyDelta(ev, recByUser.get(s.id) || null);
             if (delta !== 0) {
               penaltiesByUser.set(s.id, (penaltiesByUser.get(s.id) || 0) + delta);
@@ -227,7 +231,7 @@ router.get('/', authenticateToken, async (req, res) => {
     // Student dashboard
     const userId = user.id;
 
-    const [availableTasksRes, recentAttendanceRes, renderedRes, penaltyRes] = await Promise.all([
+    const [availableTasksRes, recentAttendanceRes, renderedRes, penaltyRes, studentInfoRes] = await Promise.all([
       db.query(`
         SELECT t.id, t.title, t.hours_offered, t.max_participants, t.current_participants
         FROM tasks t
@@ -267,8 +271,16 @@ router.get('/', authenticateToken, async (req, res) => {
             (COALESCE(e.is_mandatory, true) = true AND e.penalty_hours > 0 AND e.event_date <= CURRENT_DATE)
             OR (COALESCE(e.is_mandatory, true) = false AND e.deduction_hours > 0 AND a.user_id IS NOT NULL)
           )
-      `, [userId, termId])
+      `, [userId, termId]),
+      isArchived
+        ? db.query(`SELECT year_level, section FROM term_users WHERE term_id = $1 AND user_id = $2 LIMIT 1`, [termId, userId])
+        : db.query(`SELECT year_level, section FROM users WHERE id = $1 LIMIT 1`, [userId]),
     ]);
+
+    const studentInfo = studentInfoRes.rows[0] || {
+      year_level: user.yearLevel ?? null,
+      section: user.yearSection ?? null,
+    };
 
     const availableTasks = availableTasksRes.rows;
     const recentAttendance = recentAttendanceRes.rows.map(r => ({
@@ -289,10 +301,10 @@ router.get('/', authenticateToken, async (req, res) => {
 
     const studentPenaltyTotal = Math.max(
       0,
-      (penaltyRes.rows || []).reduce(
-        (sum, row) => sum + computeEventPenaltyDelta(row, row.status ? row : null),
-        0
-      )
+      (penaltyRes.rows || []).reduce((sum, row) => {
+        if (isStudentFrcExempt(studentInfo, row, exemptSet)) return sum;
+        return sum + computeEventPenaltyDelta(row, row.status ? row : null);
+      }, 0)
     );
 
     const serviceHours = {

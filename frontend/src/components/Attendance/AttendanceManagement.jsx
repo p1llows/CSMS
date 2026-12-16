@@ -52,6 +52,7 @@ const AttendanceManagement = () => {
   };
 
   // DMMMSU-TM-F009 Word Attendance Sheet export state
+  const [frcExemptSections, setFrcExemptSections] = useState([]);
   const [showDocxModal, setShowDocxModal] = useState(false);
   const [docxEventId, setDocxEventId] = useState('');
   const [docxTitle, setDocxTitle] = useState('');
@@ -157,12 +158,32 @@ const AttendanceManagement = () => {
     fetchAttendance();
     fetchEvents();
     fetchRenderedHours();
+    axios.get('/api/settings/policies')
+      .then((res) => setFrcExemptSections(Array.isArray(res.data?.frc_exempt_sections) ? res.data.frc_exempt_sections : []))
+      .catch(() => {});
     // Only Admin/Faculty should fetch all students; normalize role to uppercase
     const role = (user?.role || '').toString().toUpperCase();
     if (role !== 'STUDENT') {
       fetchStudents();
     }
   }, [user]);
+
+  const makeSectionKey = (yearLevel, section) =>
+    `${yearLevel ?? ''}|${String(section || '').trim().toLowerCase()}`;
+
+  const frcExemptKeySet = useMemo(() => {
+    return new Set(
+      (frcExemptSections || []).map((s) => makeSectionKey(s?.year_level, s?.section))
+    );
+  }, [frcExemptSections]);
+
+  const isStudentFrcExempt = (student, event) => {
+    if (!student || !event) return false;
+    if (String(event.type || '').toUpperCase() !== 'FRC') return false;
+    const yr = student.year_level ?? student.yearLevel ?? null;
+    const sec = student.section ?? student.yearSection ?? '';
+    return frcExemptKeySet.has(makeSectionKey(yr, sec));
+  };
 
   const fetchRenderedHours = async () => {
     try {
@@ -274,9 +295,14 @@ const AttendanceManagement = () => {
     return eventsSorted;
   }, [eventTypeFilter, frcEventsSorted, otherEventsSorted, eventsSorted]);
 
-  const computeTotalPenalty = (studentId) => {
+  const computeTotalPenalty = (studentOrId) => {
+    const studentObj = typeof studentOrId === 'object' && studentOrId !== null
+      ? studentOrId
+      : students.find((s) => s.id === studentOrId);
+    const studentId = studentObj ? studentObj.id : studentOrId;
     let total = 0;
     for (const ev of eventsToShow) {
+      if (isStudentFrcExempt(studentObj, ev)) continue;
       const key = `${studentId}-${ev.id}`;
       const recorded = attendanceMap.get(key);
       if (!recorded && isUpcomingEvent(ev)) continue;
@@ -738,6 +764,11 @@ const AttendanceManagement = () => {
         class: 'bg-rose-500/15 text-rose-700 dark:text-rose-400',
         text: sessionCount !== null ? `Absent · ${sessionCount}/4` : 'Absent',
       },
+      exempt: {
+        icon: CheckCircle,
+        class: 'bg-sky-500/15 text-sky-700 dark:text-sky-400',
+        text: 'Exempt',
+      },
       upcoming: { icon: Clock, class: 'bg-muted text-muted-foreground', text: 'Upcoming' }
     };
     const badge = badges[status] || { icon: XCircle, class: 'bg-muted text-muted-foreground', text: 'Unknown' };
@@ -785,7 +816,7 @@ const AttendanceManagement = () => {
     : 1;
 
   const renderStudentRow = (student, isMatrix) => {
-    const penalty = computeTotalPenalty(student.id);
+    const penalty = computeTotalPenalty(student);
     const rendered = Number(renderedHoursMap[student.id] || 0);
     const remaining = Math.max(0, penalty - rendered);
     return (
@@ -801,9 +832,19 @@ const AttendanceManagement = () => {
           const isExpanded = isMulti && Boolean(expandedEventIds[event.id]);
           const isUpcoming = isUpcomingEvent(event);
           const upcomingUnrecorded = !rec && isUpcoming;
-          const status = upcomingUnrecorded
+          const rawStatus = upcomingUnrecorded
             ? 'upcoming'
             : (rec?.status || 'absent').toLowerCase();
+          const isExempt = isStudentFrcExempt(student, event);
+          const status = isExempt && rawStatus !== 'present' ? 'exempt' : rawStatus;
+          const isMarkDisabled = isUpcoming || isArchivedView || isExempt;
+          const markDisabledTitle = isArchivedView
+            ? 'Archived term — read-only'
+            : isUpcoming
+            ? 'Upcoming event — attendance cannot be marked yet'
+            : isExempt
+            ? 'Section is exempt from FRC attendance'
+            : undefined;
 
           if (isMulti && isExpanded) {
             return SESSION_SLOTS.map((slot) => {
@@ -813,16 +854,10 @@ const AttendanceManagement = () => {
                   <td key={`${event.id}-${slot.key}`} className="px-2 py-3 whitespace-nowrap text-center align-middle">
                     <input
                       type="checkbox"
-                      disabled={isUpcoming || isArchivedView}
-                      title={
-                        isArchivedView
-                          ? 'Archived term — read-only'
-                          : isUpcoming
-                          ? 'Upcoming event — attendance cannot be marked yet'
-                          : undefined
-                      }
+                      disabled={isMarkDisabled}
+                      title={markDisabledTitle}
                       className={`w-4 h-4 accent-primary border-border rounded focus:ring-primary ${
-                        isUpcoming || isArchivedView ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+                        isMarkDisabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
                       }`}
                       checked={slotChecked}
                       onChange={(e) => recordSessionAttendance(event.id, student.id, slot.key, e.target.checked)}
@@ -878,16 +913,10 @@ const AttendanceManagement = () => {
                 <div className="inline-flex flex-col items-center gap-0.5">
                   <input
                     type="checkbox"
-                    disabled={isUpcoming || isArchivedView}
-                    title={
-                      isArchivedView
-                        ? 'Archived term — read-only'
-                        : isUpcoming
-                        ? 'Upcoming event — attendance cannot be marked yet'
-                        : undefined
-                    }
+                    disabled={isMarkDisabled}
+                    title={markDisabledTitle}
                     className={`w-4 h-4 accent-primary border-border rounded focus:ring-primary ${
-                      isUpcoming || isArchivedView ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+                      isMarkDisabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
                     }`}
                     checked={checked}
                     onChange={(e) => recordAttendance(event.id, student.id, e.target.checked ? 'present' : 'absent')}
@@ -896,6 +925,11 @@ const AttendanceManagement = () => {
                   {isMulti && !upcomingUnrecorded && cnt > 0 && cnt < 4 && (
                     <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400 tabular-nums">
                       {cnt}/4
+                    </span>
+                  )}
+                  {status === 'exempt' && (
+                    <span className="text-[10px] font-medium text-sky-600 dark:text-sky-400">
+                      Exempt
                     </span>
                   )}
                 </div>
@@ -1410,10 +1444,12 @@ const AttendanceManagement = () => {
                   const isMulti = isMultiSessionEvent(ev);
                   const isUpcoming = isUpcomingEvent(ev);
                   const upcomingUnrecorded = !rec && isUpcoming;
-                  const status = upcomingUnrecorded
+                  const rawStatus = upcomingUnrecorded
                     ? 'upcoming'
                     : (rec?.status || 'absent').toLowerCase();
-                  const isHalf = !upcomingUnrecorded && hasHalfDayCredit(ev, rec);
+                  const isExempt = isStudentFrcExempt(user, ev);
+                  const status = isExempt && rawStatus !== 'present' ? 'exempt' : rawStatus;
+                  const isHalf = !upcomingUnrecorded && status !== 'exempt' && hasHalfDayCredit(ev, rec);
                   if (status === 'present') {
                     presentCount += 1;
                     if (ev.is_mandatory === false) {
@@ -1528,6 +1564,8 @@ const AttendanceManagement = () => {
                           const borderCol =
                             status === 'present'
                               ? 'border-l-emerald-500'
+                              : status === 'exempt'
+                              ? 'border-l-sky-500'
                               : isHalf
                               ? 'border-l-amber-500'
                               : status === 'absent'
@@ -1536,7 +1574,13 @@ const AttendanceManagement = () => {
                           const penHours = Number(ev.penalty_hours || 0);
                           const dedHours = Number(ev.deduction_hours || 0);
                           const isOptional = ev.is_mandatory === false;
-                          const penaltyTag = isOptional
+                          const penaltyTag = status === 'exempt'
+                            ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums bg-sky-500/15 text-sky-700 dark:text-sky-400">
+                                0h penalty
+                              </span>
+                            )
+                            : isOptional
                             ? status === 'present'
                               ? (
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
