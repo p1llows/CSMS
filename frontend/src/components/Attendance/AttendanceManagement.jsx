@@ -764,11 +764,6 @@ const AttendanceManagement = () => {
         class: 'bg-rose-500/15 text-rose-700 dark:text-rose-400',
         text: sessionCount !== null ? `Absent · ${sessionCount}/4` : 'Absent',
       },
-      exempt: {
-        icon: CheckCircle,
-        class: 'bg-sky-500/15 text-sky-700 dark:text-sky-400',
-        text: 'Exempt',
-      },
       upcoming: { icon: Clock, class: 'bg-muted text-muted-foreground', text: 'Upcoming' }
     };
     const badge = badges[status] || { icon: XCircle, class: 'bg-muted text-muted-foreground', text: 'Unknown' };
@@ -832,23 +827,24 @@ const AttendanceManagement = () => {
           const isExpanded = isMulti && Boolean(expandedEventIds[event.id]);
           const isUpcoming = isUpcomingEvent(event);
           const upcomingUnrecorded = !rec && isUpcoming;
-          const rawStatus = upcomingUnrecorded
-            ? 'upcoming'
-            : (rec?.status || 'absent').toLowerCase();
           const isExempt = isStudentFrcExempt(student, event);
-          const status = isExempt && rawStatus !== 'present' ? 'exempt' : rawStatus;
+          const status = upcomingUnrecorded
+            ? 'upcoming'
+            : isExempt
+            ? 'present'
+            : (rec?.status || 'absent').toLowerCase();
           const isMarkDisabled = isUpcoming || isArchivedView || isExempt;
           const markDisabledTitle = isArchivedView
             ? 'Archived term — read-only'
             : isUpcoming
             ? 'Upcoming event — attendance cannot be marked yet'
             : isExempt
-            ? 'Section is exempt from FRC attendance'
+            ? 'Section is exempt from FRC — marked Present by default'
             : undefined;
 
           if (isMulti && isExpanded) {
             return SESSION_SLOTS.map((slot) => {
-              const slotChecked = Boolean(rec?.[slot.key]);
+              const slotChecked = isExempt && !upcomingUnrecorded ? true : Boolean(rec?.[slot.key]);
               if (isMatrix) {
                 return (
                   <td key={`${event.id}-${slot.key}`} className="px-2 py-3 whitespace-nowrap text-center align-middle">
@@ -925,11 +921,6 @@ const AttendanceManagement = () => {
                   {isMulti && !upcomingUnrecorded && cnt > 0 && cnt < 4 && (
                     <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400 tabular-nums">
                       {cnt}/4
-                    </span>
-                  )}
-                  {status === 'exempt' && (
-                    <span className="text-[10px] font-medium text-sky-600 dark:text-sky-400">
-                      Exempt
                     </span>
                   )}
                 </div>
@@ -1444,12 +1435,13 @@ const AttendanceManagement = () => {
                   const isMulti = isMultiSessionEvent(ev);
                   const isUpcoming = isUpcomingEvent(ev);
                   const upcomingUnrecorded = !rec && isUpcoming;
-                  const rawStatus = upcomingUnrecorded
-                    ? 'upcoming'
-                    : (rec?.status || 'absent').toLowerCase();
                   const isExempt = isStudentFrcExempt(user, ev);
-                  const status = isExempt && rawStatus !== 'present' ? 'exempt' : rawStatus;
-                  const isHalf = !upcomingUnrecorded && status !== 'exempt' && hasHalfDayCredit(ev, rec);
+                  const status = upcomingUnrecorded
+                    ? 'upcoming'
+                    : isExempt
+                    ? 'present'
+                    : (rec?.status || 'absent').toLowerCase();
+                  const isHalf = !upcomingUnrecorded && !isExempt && hasHalfDayCredit(ev, rec);
                   if (status === 'present') {
                     presentCount += 1;
                     if (ev.is_mandatory === false) {
@@ -1564,8 +1556,6 @@ const AttendanceManagement = () => {
                           const borderCol =
                             status === 'present'
                               ? 'border-l-emerald-500'
-                              : status === 'exempt'
-                              ? 'border-l-sky-500'
                               : isHalf
                               ? 'border-l-amber-500'
                               : status === 'absent'
@@ -1574,13 +1564,7 @@ const AttendanceManagement = () => {
                           const penHours = Number(ev.penalty_hours || 0);
                           const dedHours = Number(ev.deduction_hours || 0);
                           const isOptional = ev.is_mandatory === false;
-                          const penaltyTag = status === 'exempt'
-                            ? (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums bg-sky-500/15 text-sky-700 dark:text-sky-400">
-                                0h penalty
-                              </span>
-                            )
-                            : isOptional
+                          const penaltyTag = isOptional
                             ? status === 'present'
                               ? (
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
