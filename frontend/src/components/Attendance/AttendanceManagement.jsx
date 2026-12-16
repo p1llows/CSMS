@@ -1500,7 +1500,7 @@ const AttendanceManagement = () => {
         {!isStudentRole && (
           <div className="w-full sm:w-auto">
             <Tabs value={yearFilter} onValueChange={setYearFilter}>
-              <TabsList className="rounded-full bg-muted p-1 text-muted-foreground h-10">
+              <TabsList className="rounded-full bg-muted p-1 text-muted-foreground h-10 max-w-full overflow-x-auto">
                 <TabsTrigger value="all" aria-label="All years" className="rounded-full px-3 h-8 text-xs font-medium data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm">
                   All
                 </TabsTrigger>

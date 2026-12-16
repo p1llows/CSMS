@@ -182,7 +182,7 @@ const ActivityLogs = () => {
             className="pl-9 rounded-xl bg-card"
           />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
           <Select value={logRole} onValueChange={(v) => { setLogRole(v); setLogPage(1); }}>
             <SelectTrigger className="w-full sm:w-[150px] rounded-xl bg-card">
               <SelectValue placeholder="All Roles" />
@@ -190,6 +190,7 @@ const ActivityLogs = () => {
             <SelectContent>
               <SelectItem value="all">All Roles</SelectItem>
               <SelectItem value="ADMIN">Admin</SelectItem>
+              <SelectItem value="SBO">SBO</SelectItem>
               <SelectItem value="FACULTY">Faculty</SelectItem>
               <SelectItem value="STUDENT">Student</SelectItem>
             </SelectContent>

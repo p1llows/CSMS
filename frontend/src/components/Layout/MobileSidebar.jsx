@@ -13,7 +13,8 @@ import {
   SlidersHorizontal,
   Activity,
   Megaphone,
-  Download
+  Download,
+  ArrowLeftRight
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 
@@ -41,9 +42,9 @@ const MOBILE_TAB_TITLES = {
   settings: 'Settings',
 };
 
-const MobileSidebar = ({ activeTab, setActiveTab }) => {
-  const { user, logout } = useAuth();
-  const { selectedTerm } = useTerm();
+const MobileSidebar = ({ activeTab, setActiveTab, onSwitchView }) => {
+  const { user, logout, viewMode } = useAuth();
+  const { allTerms, selectedTerm, isArchivedView, selectTerm } = useTerm();
   const [isOpen, setIsOpen] = useState(false);
   const [taskBadge, setTaskBadge] = useState(0);
   const SEEN_KEY = 'task_seen_student_apps_v2';
@@ -192,6 +193,17 @@ const MobileSidebar = ({ activeTab, setActiveTab }) => {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {user?.isSbo && (
+            <button
+              type="button"
+              onClick={onSwitchView}
+              title="Switch between Admin View and Student View"
+              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-full bg-primary/10 text-primary border border-primary/25 text-[11px] font-medium"
+            >
+              <ArrowLeftRight className="w-3 h-3 shrink-0" />
+              <span>{viewMode === 'student' ? 'Student' : 'Admin'}</span>
+            </button>
+          )}
           <ThemeToggle className="h-9 w-9 rounded-lg" />
           <Sheet open={isOpen} onOpenChange={setIsOpen}>
             <SheetTrigger asChild>
@@ -202,7 +214,7 @@ const MobileSidebar = ({ activeTab, setActiveTab }) => {
                 )}
               </Button>
             </SheetTrigger>
-          <SheetContent side="left" className="p-0 w-72 bg-gradient-to-b from-[#E91E63] to-[#C2185B] text-white border-r border-[#C2185B]">
+          <SheetContent side="left" className="p-0 w-72 flex flex-col h-full bg-gradient-to-b from-[#E91E63] to-[#C2185B] text-white border-r border-[#C2185B]">
             <SheetHeader className="p-4 border-b border-white/15 text-left">
               <SheetTitle className="flex items-center gap-2.5 text-white">
                 <img src="/logo.png" alt="CSMS Logo" className="h-10 w-10 object-contain shrink-0" />
@@ -226,13 +238,41 @@ const MobileSidebar = ({ activeTab, setActiveTab }) => {
                       .join('') || 'U').toUpperCase()}
                   </span>
                 </div>
-                <div>
-                  <p className="font-medium text-white">
+                <div className="min-w-0">
+                  <p className="font-medium text-white truncate">
                     {formatDisplayName(user)}
                   </p>
-                  <p className="text-xs text-white/75">{user?.role}</p>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <p className="text-xs text-white/75">{user?.role}</p>
+                    {user?.isSbo && (
+                      <span className="px-1.5 py-0.2 rounded-full bg-white/20 text-[10px] font-semibold text-white">
+                        SBO
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
+              {allTerms.length > 1 && (
+                <div className="mt-3 pt-3 border-t border-white/15">
+                  <label className="block text-[10px] font-medium uppercase tracking-wider text-white/65 mb-1">
+                    Academic Term {isArchivedView ? '· Archived' : ''}
+                  </label>
+                  <select
+                    value={selectedTerm?.id || ''}
+                    onChange={(e) => {
+                      selectTerm(Number(e.target.value));
+                      setIsOpen(false);
+                    }}
+                    className="w-full rounded-lg bg-white/15 border border-white/25 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-white/50"
+                  >
+                    {allTerms.map((t) => (
+                      <option key={t.id} value={t.id} className="text-foreground bg-card">
+                        {t.year} {t.term} {t.is_active ? '(Active)' : '(Archived)'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
 
             {/* Navigation */}
@@ -278,6 +318,21 @@ const MobileSidebar = ({ activeTab, setActiveTab }) => {
 
             {/* Footer */}
             <div className="p-3 border-t border-white/15 space-y-1">
+              {user?.isSbo && (
+                <Button
+                  variant="ghost"
+                  className="w-full justify-start text-left rounded-lg px-3 py-2.5 h-10 text-sm font-medium text-white bg-white/10 hover:bg-white/20"
+                  onClick={() => {
+                    if (onSwitchView) onSwitchView();
+                    setIsOpen(false);
+                  }}
+                >
+                  <ArrowLeftRight className="w-5 h-5 mr-3 shrink-0" />
+                  <span className="flex-1 text-left truncate">
+                    {viewMode === 'student' ? 'Switch to Admin View' : 'Switch to Student View'}
+                  </span>
+                </Button>
+              )}
               <Button
                 variant="ghost"
                 className="w-full justify-start text-left rounded-lg px-3 py-2.5 h-10 text-sm font-medium text-pink-100 hover:text-white hover:bg-white/15"
