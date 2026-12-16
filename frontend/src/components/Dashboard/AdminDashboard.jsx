@@ -256,7 +256,7 @@ const AdminDashboard = ({ onNavigate }) => {
           </div>
 
           {filteredSeries.length > 0 ? (
-            <ChartContainer config={chartConfig} className="aspect-auto h-[250px] w-full">
+            <ChartContainer config={chartConfig} className="aspect-auto h-[15.5rem] w-full">
               <AreaChart
                 data={filteredSeries}
                 margin={{ top: 8, right: 12, left: 12, bottom: 0 }}
