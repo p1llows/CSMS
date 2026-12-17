@@ -229,9 +229,58 @@ router.get('/activity-logs', authenticateToken, requireAdmin, async (req, res) =
       ),
     ]);
 
+    const logs = rowsRes.rows;
+
+    // Enrich older task/student logs with human-readable titles and names
+    const missingTaskIds = new Set();
+    const missingUserIds = new Set();
+    for (const row of logs) {
+      const d = row.details;
+      if (!d || typeof d !== 'object') continue;
+      if (d.task_id && !d.task_title && Number.isInteger(Number(d.task_id))) {
+        missingTaskIds.add(Number(d.task_id));
+      }
+      if (d.student_id && !d.student_name && Number.isInteger(Number(d.student_id))) {
+        missingUserIds.add(Number(d.student_id));
+      }
+    }
+
+    const [taskMap, userMap] = await Promise.all([
+      missingTaskIds.size > 0
+        ? db.query('SELECT id, title FROM tasks WHERE id = ANY($1::int[])', [[...missingTaskIds]])
+            .then((r) => new Map(r.rows.map((t) => [t.id, t.title])))
+        : Promise.resolve(new Map()),
+      missingUserIds.size > 0
+        ? db.query('SELECT id, first_name, middle_name, last_name, student_id FROM users WHERE id = ANY($1::int[])', [[...missingUserIds]])
+            .then((r) => new Map(r.rows.map((u) => [
+              u.id,
+              {
+                name: [u.first_name, u.middle_name, u.last_name].filter(Boolean).join(' ').trim(),
+                studentNumber: u.student_id || null,
+              },
+            ])))
+        : Promise.resolve(new Map()),
+    ]);
+
+    for (const row of logs) {
+      const d = row.details;
+      if (!d || typeof d !== 'object') continue;
+      const enriched = { ...d };
+      if (d.task_id && !d.task_title) {
+        const title = taskMap.get(Number(d.task_id));
+        if (title) enriched.task_title = title;
+      }
+      if (d.student_id && !d.student_name) {
+        const info = userMap.get(Number(d.student_id));
+        if (info?.name) enriched.student_name = info.name;
+        if (info?.studentNumber && !enriched.student_number) enriched.student_number = info.studentNumber;
+      }
+      row.details = enriched;
+    }
+
     const total = countRes.rows[0]?.total || 0;
     res.json({
-      logs: rowsRes.rows,
+      logs,
       pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
     });
   } catch (error) {

@@ -771,12 +771,30 @@ router.put('/applications/:applicationId', authenticateToken, requireAdminOrFacu
 
     await client.query('COMMIT');
 
+    const metaRes = await client.query(
+      `SELECT
+         (SELECT title FROM tasks WHERE id = $1) AS task_title,
+         u.first_name, u.middle_name, u.last_name, u.student_id AS student_number
+       FROM users u
+       WHERE u.id = $2`,
+      [submission.task_id, submission.user_id]
+    );
+    const metaRow = metaRes.rows[0] || {};
+    const studentName = [metaRow.first_name, metaRow.middle_name, metaRow.last_name].filter(Boolean).join(' ').trim();
+
     logActivity({
       user: req.user,
       action: `task.application_${updated.status}`,
       entityType: 'task_application',
       entityId: updated.id,
-      details: { task_id: submission.task_id, student_id: submission.user_id, hours_rendered: hoursRecorded },
+      details: {
+        task_id: submission.task_id,
+        task_title: metaRow.task_title || null,
+        student_id: submission.user_id,
+        student_name: studentName || null,
+        student_number: metaRow.student_number || null,
+        hours_rendered: hoursRecorded,
+      },
     });
 
     res.json({ id: updated.id, status: updated.status, hours_rendered: hoursRecorded });

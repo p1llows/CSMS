@@ -63,7 +63,9 @@ function getActionMeta(action = '') {
 
 const FIELD_LABELS = {
   task_id: 'Task',
+  task_title: 'Task Title',
   student_id: 'Student',
+  student_number: 'Student ID',
   user_id: 'User',
   event_id: 'Event',
   hours_rendered: 'Hours Credited',
@@ -109,7 +111,12 @@ function formatFieldValue(key, val) {
 function buildDetailRows(details) {
   if (!details || typeof details !== 'object') return [];
   return Object.entries(details)
-    .filter(([k, v]) => k !== 'changes' && v !== null && v !== undefined && v !== '')
+    .filter(([k, v]) => {
+      if (k === 'changes' || v === null || v === undefined || v === '') return false;
+      if (k === 'task_id' && details.task_title) return false;
+      if (k === 'student_id' && details.student_name) return false;
+      return true;
+    })
     .map(([k, v]) => ({
       label: humanizeKey(k),
       value: formatFieldValue(k, v),
@@ -164,8 +171,8 @@ function formatDetails(log) {
     case 'task.application_approved':
     case 'task.application_rejected':
       return [
-        d.task_id ? `Task #${d.task_id}` : null,
-        d.student_id ? `Student #${d.student_id}` : null,
+        d.task_title || (d.task_id ? `Task #${d.task_id}` : null),
+        d.student_name || (d.student_id ? `Student #${d.student_id}` : null),
         d.hours_rendered !== undefined ? `${d.hours_rendered} hrs` : null,
       ].filter(Boolean).join(' · ') || '—';
     default: {
