@@ -1576,15 +1576,22 @@ const AttendanceManagement = () => {
                 const renderedHours = Number(renderedHoursMap[studentId] || 0);
                 const remainingHours = Math.max(0, totalPenalty - renderedHours);
 
-                const filteredCards = enriched.filter(({ ev, status }) => {
-                  if (term) {
-                    const hay = `${ev.name || ''} ${ev.type || ''}`.toLowerCase();
-                    if (!hay.includes(term)) return false;
-                  }
-                  if (mobileStatusTab === 'missed' && status !== 'absent') return false;
-                  if (mobileStatusTab === 'upcoming' && status !== 'upcoming') return false;
-                  return true;
-                });
+                const filteredCards = enriched
+                  .filter(({ ev, status }) => {
+                    if (term) {
+                      const hay = `${ev.name || ''} ${ev.type || ''}`.toLowerCase();
+                      if (!hay.includes(term)) return false;
+                    }
+                    if (mobileStatusTab === 'missed' && status !== 'absent') return false;
+                    if (mobileStatusTab === 'upcoming' && status !== 'upcoming') return false;
+                    return true;
+                  })
+                  .sort((a, b) => {
+                    const da = a.ev.event_date ? new Date(a.ev.event_date).getTime() : 0;
+                    const db = b.ev.event_date ? new Date(b.ev.event_date).getTime() : 0;
+                    if (db !== da) return db - da;
+                    return Number(b.ev.id || 0) - Number(a.ev.id || 0);
+                  });
 
                 return (
                   <div className="space-y-4">
