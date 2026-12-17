@@ -1836,11 +1836,18 @@ const AttendanceManagement = () => {
                 const renderedHours = Number(renderedHoursMap[studentId] || 0);
                 const remainingHours = Math.max(0, totalPenalty - renderedHours);
 
-                const filteredRows = enriched.filter(({ ev }) => {
-                  if (!term) return true;
-                  const hay = `${ev.name || ''} ${ev.type || ''}`.toLowerCase();
-                  return hay.includes(term);
-                });
+                const filteredRows = enriched
+                  .filter(({ ev }) => {
+                    if (!term) return true;
+                    const hay = `${ev.name || ''} ${ev.type || ''}`.toLowerCase();
+                    return hay.includes(term);
+                  })
+                  .sort((a, b) => {
+                    const da = a.ev.event_date ? new Date(a.ev.event_date).getTime() : 0;
+                    const db = b.ev.event_date ? new Date(b.ev.event_date).getTime() : 0;
+                    if (db !== da) return db - da;
+                    return Number(b.ev.id || 0) - Number(a.ev.id || 0);
+                  });
 
                 const pageSize = studentPageSize;
                 const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
