@@ -542,6 +542,12 @@ router.put('/:id', authenticateToken, requireAdmin, requireActiveTerm, async (re
     const { id } = req.params;
     const input = userUpdateSchema.parse(req.body);
 
+    const prevRes = await db.query('SELECT * FROM users WHERE id = $1', [Number(id)]);
+    if (prevRes.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    const prevUser = prevRes.rows[0];
+
     const updates = [];
     const params = [];
     let paramIdx = 1;
@@ -647,6 +653,27 @@ router.put('/:id', authenticateToken, requireAdmin, requireActiveTerm, async (re
     }
 
     const updatedName = [updated.first_name, updated.middle_name, updated.last_name].filter(Boolean).join(' ').trim();
+    const changes = [];
+    const trackChange = (field, fromVal, toVal) => {
+      const a = fromVal === undefined || fromVal === '' ? null : fromVal;
+      const b = toVal === undefined || toVal === '' ? null : toVal;
+      if (String(a ?? '') !== String(b ?? '')) {
+        changes.push({ field, from: a, to: b });
+      }
+    };
+    trackChange('first_name', prevUser.first_name, updated.first_name);
+    trackChange('middle_name', prevUser.middle_name, updated.middle_name);
+    trackChange('last_name', prevUser.last_name, updated.last_name);
+    trackChange('email', prevUser.email, updated.email);
+    trackChange('role', (prevUser.role || '').toUpperCase(), roleUpper);
+    trackChange('school_id', prevUser.student_id, updated.student_id);
+    trackChange('year_level', prevUser.year_level, updated.year_level);
+    trackChange('section', prevUser.section, updated.section);
+    trackChange('is_sbo', Boolean(prevUser.is_sbo), Boolean(updated.is_sbo));
+    if (input.password !== undefined) {
+      changes.push({ field: 'password', from: '••••••', to: 'Updated' });
+    }
+
     logActivity({
       user: req.user,
       action: 'user.update',
@@ -659,6 +686,7 @@ router.put('/:id', authenticateToken, requireAdmin, requireActiveTerm, async (re
         school_id: updated.student_id || null,
         year_level: updated.year_level ?? null,
         section: updated.section || null,
+        changes,
       },
     });
 

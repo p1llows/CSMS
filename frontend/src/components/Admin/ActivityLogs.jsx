@@ -61,6 +61,69 @@ function getActionMeta(action = '') {
   };
 }
 
+const FIELD_LABELS = {
+  task_id: 'Task',
+  student_id: 'Student',
+  user_id: 'User',
+  event_id: 'Event',
+  hours_rendered: 'Hours Credited',
+  hours_offered: 'Hours Offered',
+  hours: 'Hours',
+  rowCount: 'Rows Exported',
+  format: 'Format',
+  event_date: 'Event Date',
+  event_name: 'Event',
+  student_name: 'Student',
+  supervisor_name: 'Supervisor',
+  is_sbo: 'SBO Officer',
+  year_level: 'Year Level',
+};
+
+function humanizeKey(key) {
+  if (FIELD_LABELS[key]) return FIELD_LABELS[key];
+  return String(key || '')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function formatEntityType(entityType) {
+  if (!entityType) return '—';
+  return String(entityType)
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function formatFieldValue(key, val) {
+  if (val === null || val === undefined || val === '') return '—';
+  if (typeof val === 'boolean') return val ? 'Yes' : 'No';
+  if (key === 'hours_rendered' || key === 'hours_offered' || key === 'hours') return `${val} hrs`;
+  if (key.endsWith('_id') && (typeof val === 'number' || /^\d+$/.test(String(val)))) return `#${val}`;
+  if (typeof val === 'object') {
+    if (val.year || val.term) return [val.year, val.term].filter(Boolean).join(' · ');
+    return JSON.stringify(val);
+  }
+  return String(val);
+}
+
+function buildDetailRows(details) {
+  if (!details || typeof details !== 'object') return [];
+  return Object.entries(details)
+    .filter(([k, v]) => k !== 'changes' && v !== null && v !== undefined && v !== '')
+    .map(([k, v]) => ({
+      label: humanizeKey(k),
+      value: formatFieldValue(k, v),
+    }));
+}
+
+function formatChangeSummary(changes) {
+  if (!Array.isArray(changes) || changes.length === 0) return '';
+  return changes
+    .slice(0, 2)
+    .map((c) => `${humanizeKey(c.field)}: ${formatFieldValue(c.field, c.from)} → ${formatFieldValue(c.field, c.to)}`)
+    .join(', ') + (changes.length > 2 ? ` (+${changes.length - 2} more)` : '');
+}
+
 function formatDetails(log) {
   const d = log?.details;
   if (!d || typeof d !== 'object' || Object.keys(d).length === 0) return '—';
@@ -76,8 +139,15 @@ function formatDetails(log) {
       return `Deleted ${d.year || ''} ${d.term || ''}`.trim();
     case 'settings.update_academic_year':
       return `${d.year || ''} ${d.term || ''}`.trim() || 'Updated term';
+    case 'user.update': {
+      const changeText = formatChangeSummary(d.changes);
+      if (changeText) {
+        return [d.name, changeText].filter(Boolean).join(' · ');
+      }
+      const who = [d.name, d.email ? `(${d.email})` : null].filter(Boolean).join(' ');
+      return [d.role, who].filter(Boolean).join(' · ') || '—';
+    }
     case 'user.create':
-    case 'user.update':
     case 'user.delete': {
       const who = [d.name, d.email ? `(${d.email})` : null].filter(Boolean).join(' ');
       return [d.role, who].filter(Boolean).join(' · ') || '—';
@@ -89,12 +159,20 @@ function formatDetails(log) {
     case 'attendance.record':
       return [d.student_name, d.event_name, d.status].filter(Boolean).join(' · ') || '—';
     case 'task.impromptu_submit':
-      return [d.title, d.hours ? `${d.hours}h` : null].filter(Boolean).join(' · ') || '—';
+      return [d.title, d.hours ? `${d.hours} hrs` : null].filter(Boolean).join(' · ') || '—';
+    case 'task.application_completed':
+    case 'task.application_approved':
+    case 'task.application_rejected':
+      return [
+        d.task_id ? `Task #${d.task_id}` : null,
+        d.student_id ? `Student #${d.student_id}` : null,
+        d.hours_rendered !== undefined ? `${d.hours_rendered} hrs` : null,
+      ].filter(Boolean).join(' · ') || '—';
     default: {
       const pairs = Object.entries(d)
         .filter(([, v]) => v !== null && v !== undefined && typeof v !== 'object')
         .slice(0, 3)
-        .map(([k, v]) => `${k}: ${v}`);
+        .map(([k, v]) => `${humanizeKey(k)}: ${formatFieldValue(k, v)}`);
       return pairs.length ? pairs.join(' · ') : 'View details';
     }
   }
@@ -111,6 +189,7 @@ const ActivityLogs = () => {
   const [logLimit, setLogLimit] = useState(25);
   const [logPagination, setLogPagination] = useState({ page: 1, pages: 1, total: 0 });
   const [selectedLog, setSelectedLog] = useState(null);
+  const [showRawDetails, setShowRawDetails] = useState(false);
 
   const cardClass =
     'rounded-2xl border border-border/60 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.03)] dark:shadow-none overflow-hidden';
@@ -322,40 +401,104 @@ const ActivityLogs = () => {
       </Card>
 
       {/* Log Detail Inspector */}
-      <Dialog open={Boolean(selectedLog)} onOpenChange={(open) => { if (!open) setSelectedLog(null); }}>
+      <Dialog
+        open={Boolean(selectedLog)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setSelectedLog(null);
+            setShowRawDetails(false);
+          }
+        }}
+      >
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>{selectedLog ? getActionMeta(selectedLog.action).label : 'Activity Detail'}</DialogTitle>
             <DialogDescription>
-              {selectedLog ? `${new Date(selectedLog.created_at).toLocaleString()} · ${selectedLog.action}` : ''}
+              {selectedLog ? new Date(selectedLog.created_at).toLocaleString() : ''}
             </DialogDescription>
           </DialogHeader>
-          {selectedLog && (
-            <div className="space-y-3 text-sm">
-              <div className="grid grid-cols-2 gap-3 rounded-xl bg-muted/40 p-3 text-xs">
-                <div>
-                  <div className="text-muted-foreground">Actor</div>
-                  <div className="font-medium text-foreground mt-0.5">
-                    {selectedLog.actor_name || 'System'} {selectedLog.actor_role ? `(${selectedLog.actor_role})` : ''}
+          {selectedLog && (() => {
+            const detailRows = buildDetailRows(selectedLog.details);
+            const summaryText = formatDetails(selectedLog);
+            const hasRaw = selectedLog.details && Object.keys(selectedLog.details).length > 0;
+
+            return (
+              <div className="space-y-3 text-sm">
+                <div className="grid grid-cols-2 gap-3 rounded-xl border border-border/60 bg-muted/30 p-3 text-xs">
+                  <div>
+                    <div className="text-muted-foreground">Performed by</div>
+                    <div className="font-medium text-foreground mt-0.5">
+                      {selectedLog.actor_name || 'System'} {selectedLog.actor_role ? `(${selectedLog.actor_role})` : ''}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-muted-foreground">Affected Item</div>
+                    <div className="font-medium text-foreground mt-0.5">
+                      {formatEntityType(selectedLog.entity_type)}{selectedLog.entity_id ? ` #${selectedLog.entity_id}` : ''}
+                    </div>
                   </div>
                 </div>
-                <div>
-                  <div className="text-muted-foreground">Target</div>
-                  <div className="font-medium text-foreground mt-0.5">
-                    {selectedLog.entity_type || '—'}{selectedLog.entity_id ? ` #${selectedLog.entity_id}` : ''}
+
+                {summaryText && summaryText !== '—' && summaryText !== 'View details' && (
+                  <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 text-xs">
+                    <div className="text-muted-foreground font-medium mb-0.5">Summary</div>
+                    <div className="font-medium text-foreground">{summaryText}</div>
                   </div>
-                </div>
+                )}
+
+                {Array.isArray(selectedLog.details?.changes) && selectedLog.details.changes.length > 0 && (
+                  <div className="rounded-xl border border-border/60 bg-background divide-y divide-border/60 px-3 text-xs">
+                    <div className="py-2 font-semibold text-foreground">Changes Made</div>
+                    {selectedLog.details.changes.map((c, idx) => (
+                      <div key={`${c.field}-${idx}`} className="py-2 flex items-center justify-between gap-3">
+                        <span className="text-muted-foreground">{humanizeKey(c.field)}</span>
+                        <span className="font-medium text-right break-all">
+                          <span className="text-muted-foreground line-through mr-1.5">
+                            {formatFieldValue(c.field, c.from)}
+                          </span>
+                          <span className="text-foreground">→ {formatFieldValue(c.field, c.to)}</span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {detailRows.length > 0 ? (
+                  <div className="rounded-xl border border-border/60 bg-background divide-y divide-border/60 px-3 text-xs">
+                    {detailRows.map((row) => (
+                      <div key={row.label} className="py-2 flex items-center justify-between gap-3">
+                        <span className="text-muted-foreground">{row.label}</span>
+                        <span className="font-medium text-foreground text-right break-all">{row.value}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-border/60 bg-muted/30 p-3 text-xs text-muted-foreground">
+                    No additional details recorded.
+                  </div>
+                )}
+
+                {hasRaw && (
+                  <div className="space-y-2">
+                    <div className="text-right">
+                      <button
+                        type="button"
+                        onClick={() => setShowRawDetails((prev) => !prev)}
+                        className="text-xs text-muted-foreground hover:text-foreground underline cursor-pointer"
+                      >
+                        {showRawDetails ? 'Hide technical data' : 'View technical data'}
+                      </button>
+                    </div>
+                    {showRawDetails && (
+                      <pre className="rounded-xl border border-border/60 bg-muted/40 p-3 text-xs overflow-x-auto max-h-52 text-foreground">
+                        {JSON.stringify(selectedLog.details, null, 2)}
+                      </pre>
+                    )}
+                  </div>
+                )}
               </div>
-              <div>
-                <div className="text-xs font-medium text-muted-foreground mb-1.5">Details</div>
-                <pre className="rounded-xl bg-muted/40 p-3 text-xs overflow-x-auto max-h-64 text-foreground">
-                  {selectedLog.details && Object.keys(selectedLog.details).length > 0
-                    ? JSON.stringify(selectedLog.details, null, 2)
-                    : 'No additional details recorded.'}
-                </pre>
-              </div>
-            </div>
-          )}
+            );
+          })()}
         </DialogContent>
       </Dialog>
     </div>
