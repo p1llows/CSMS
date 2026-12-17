@@ -214,7 +214,13 @@ const AttendanceManagement = () => {
 
   const [expandedEventIds, setExpandedEventIds] = useState({});
   const [mobileStatusTab, setMobileStatusTab] = useState('all');
+  const [studentPage, setStudentPage] = useState(1);
+  const [studentPageSize, setStudentPageSize] = useState(10);
   const [eventTimelineFilter, setEventTimelineFilter] = useState('all');
+
+  useEffect(() => {
+    setStudentPage(1);
+  }, [searchTerm, eventTypeFilter, studentPageSize]);
   const SESSION_SLOTS = [
     { key: 'am_in', label: 'AM In' },
     { key: 'am_out', label: 'AM Out' },
@@ -1598,7 +1604,7 @@ const AttendanceManagement = () => {
                       </div>
                       <div>
                         <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Remaining</div>
-                        <div className="text-lg font-semibold text-amber-600 dark:text-amber-400 tabular-nums">{remainingHours}h</div>
+                        <div className="text-lg font-semibold text-primary tabular-nums">{remainingHours}h</div>
                       </div>
                     </div>
 
@@ -1788,7 +1794,236 @@ const AttendanceManagement = () => {
               })()}
             </div>
             <div className="hidden lg:block">
-              {renderAttendanceTable(false)}
+              {(() => {
+                const studentId = user?.id;
+                const term = searchTerm.trim().toLowerCase();
+                let presentCount = 0;
+                let absentCount = 0;
+                let totalPenalty = 0;
+
+                const enriched = eventsToShow.map((ev) => {
+                  const rec = attendanceMap.get(`${studentId}-${ev.id}`);
+                  const isMulti = isMultiSessionEvent(ev);
+                  const isUpcoming = isUpcomingEvent(ev);
+                  const upcomingUnrecorded = !rec && isUpcoming;
+                  const isExempt = isStudentFrcExempt(studentProfile || user, ev);
+                  const status = upcomingUnrecorded
+                    ? 'upcoming'
+                    : isExempt
+                    ? 'present'
+                    : (rec?.status || 'absent').toLowerCase();
+                  const isHalf = !upcomingUnrecorded && !isExempt && hasHalfDayCredit(ev, rec);
+
+                  if (status === 'present') {
+                    presentCount += 1;
+                    if (ev.is_mandatory === false) {
+                      totalPenalty -= Number(ev.deduction_hours || 0);
+                    }
+                  }
+                  if (status === 'absent') {
+                    absentCount += 1;
+                    if (ev.is_mandatory === false) {
+                      if (isHalf) totalPenalty -= Math.floor(Number(ev.deduction_hours || 0) / 2);
+                    } else {
+                      const pen = Number(ev.penalty_hours || 0);
+                      totalPenalty += isHalf ? Math.ceil(pen / 2) : pen;
+                    }
+                  }
+                  return { ev, rec, isMulti, upcomingUnrecorded, isExempt, status, isHalf };
+                });
+
+                totalPenalty = Math.max(0, totalPenalty);
+                const renderedHours = Number(renderedHoursMap[studentId] || 0);
+                const remainingHours = Math.max(0, totalPenalty - renderedHours);
+
+                const filteredRows = enriched.filter(({ ev }) => {
+                  if (!term) return true;
+                  const hay = `${ev.name || ''} ${ev.type || ''}`.toLowerCase();
+                  return hay.includes(term);
+                });
+
+                const pageSize = studentPageSize;
+                const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+                const currentPage = Math.min(studentPage, totalPages);
+                const startIdx = (currentPage - 1) * pageSize;
+                const paginatedRows = filteredRows.slice(startIdx, startIdx + pageSize);
+
+                return (
+                  <div className="space-y-4">
+                    {/* 4-Card Summary Strip (matches mobile: Present, Absent, Penalty, Remaining) */}
+                    <div className="grid grid-cols-4 gap-3.5">
+                      <div className="rounded-2xl border border-border/60 bg-card p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none">
+                        <div className="text-xs text-muted-foreground">Present</div>
+                        <div className="text-2xl font-bold mt-1 tabular-nums text-emerald-600 dark:text-emerald-400">
+                          {presentCount}
+                        </div>
+                        <div className="text-xs text-muted-foreground mt-0.5">Events attended</div>
+                      </div>
+                      <div className="rounded-2xl border border-border/60 bg-card p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none">
+                        <div className="text-xs text-muted-foreground">Absent</div>
+                        <div className="text-2xl font-bold mt-1 tabular-nums text-rose-600 dark:text-rose-400">
+                          {absentCount}
+                        </div>
+                        <div className="text-xs text-muted-foreground mt-0.5">Events missed</div>
+                      </div>
+                      <div className="rounded-2xl border border-border/60 bg-card p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none">
+                        <div className="text-xs text-muted-foreground">Penalty</div>
+                        <div className="text-2xl font-bold mt-1 tabular-nums text-foreground">{totalPenalty} hrs</div>
+                        <div className="text-xs text-muted-foreground mt-0.5">Total required</div>
+                      </div>
+                      <div className="rounded-2xl border border-border/60 bg-card p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none">
+                        <div className="text-xs text-muted-foreground">Remaining</div>
+                        <div className="text-2xl font-bold mt-1 tabular-nums text-primary">{remainingHours} hrs</div>
+                        <div className="text-xs text-muted-foreground mt-0.5 tabular-nums">
+                          {renderedHours} hrs rendered
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Vertical Event Table */}
+                    <Card className="rounded-2xl border border-border/60 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.03)] dark:shadow-none overflow-hidden">
+                      {filteredRows.length === 0 ? (
+                        <div className="py-12 text-center text-sm text-muted-foreground">
+                          {eventsToShow.length === 0 ? 'No events recorded yet' : 'No matching events found'}
+                        </div>
+                      ) : (
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left border-collapse text-xs">
+                            <thead>
+                              <tr className="border-b border-border/70 bg-muted/30 text-[11px] uppercase tracking-wider text-muted-foreground">
+                                <th className="py-3 px-4 font-semibold">Event</th>
+                                <th className="py-3 px-4 font-semibold">Type</th>
+                                <th className="py-3 px-4 font-semibold">Date</th>
+                                <th className="py-3 px-4 font-semibold">Sessions</th>
+                                <th className="py-3 px-4 font-semibold">Status</th>
+                                <th className="py-3 px-4 font-semibold text-right">Penalty</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-border/60">
+                              {paginatedRows.map(({ ev, rec, isMulti, upcomingUnrecorded, isExempt, status, isHalf }) => {
+                                const penHours = Number(ev.penalty_hours || 0);
+                                const dedHours = Number(ev.deduction_hours || 0);
+                                const penaltyCell = ev.is_mandatory === false
+                                  ? status === 'present'
+                                    ? <span className="text-emerald-600 dark:text-emerald-400 font-semibold">-{dedHours}h</span>
+                                    : isHalf
+                                    ? <span className="text-emerald-600 dark:text-emerald-400 font-semibold">-{Math.floor(dedHours / 2)}h</span>
+                                    : <span className="text-muted-foreground">0h</span>
+                                  : isHalf
+                                  ? <span className="text-amber-600 dark:text-amber-400 font-semibold">+{Math.ceil(penHours / 2)}h (½)</span>
+                                  : status === 'absent'
+                                  ? <span className="text-rose-600 dark:text-rose-400 font-semibold">+{penHours}h</span>
+                                  : <span className="text-muted-foreground">0h</span>;
+
+                                return (
+                                  <tr key={`desk-${ev.id}`} className="hover:bg-muted/30 transition-colors">
+                                    <td className="py-3.5 px-4 font-medium text-sm text-foreground">
+                                      <span>{ev.name}</span>
+                                    </td>
+                                    <td className="py-3.5 px-4">
+                                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-muted text-muted-foreground font-medium">
+                                        {ev.type}
+                                      </span>
+                                    </td>
+                                    <td className="py-3.5 px-4 text-muted-foreground tabular-nums whitespace-nowrap">
+                                      {new Date(ev.event_date).toLocaleDateString()}
+                                    </td>
+                                    <td className="py-3.5 px-4">
+                                      {isMulti && !upcomingUnrecorded && !isExempt ? (
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          {SESSION_SLOTS.map((slot) => {
+                                            const val = rec?.[slot.key];
+                                            const isOk = val === true;
+                                            const isNo = val === false || (val == null && status === 'absent');
+                                            return (
+                                              <span
+                                                key={slot.key}
+                                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium ${
+                                                  isOk
+                                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                                                    : isNo
+                                                    ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                                                    : 'bg-muted text-muted-foreground'
+                                                }`}
+                                              >
+                                                {isOk ? '✓' : isNo ? '✕' : '•'} {slot.label}
+                                              </span>
+                                            );
+                                          })}
+                                        </div>
+                                      ) : (
+                                        <span className="text-muted-foreground">
+                                          {isMulti ? '4 sessions' : 'Single session'}
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="py-3.5 px-4 whitespace-nowrap">
+                                      {getStatusBadge(status, isMulti && !upcomingUnrecorded ? getSessionCount(rec) : null, isHalf)}
+                                    </td>
+                                    <td className="py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                                      {penaltyCell}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                      {filteredRows.length > 0 && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-border/60 bg-muted/20 text-xs text-muted-foreground">
+                          <div className="flex items-center gap-3">
+                            <span className="tabular-nums">
+                              Showing {startIdx + 1}–{Math.min(startIdx + pageSize, filteredRows.length)} of {filteredRows.length} events
+                            </span>
+                            <label className="inline-flex items-center gap-1.5">
+                              <span>Rows:</span>
+                              <select
+                                value={studentPageSize}
+                                onChange={(e) => setStudentPageSize(Number(e.target.value))}
+                                aria-label="Rows per page"
+                                className="h-7 rounded-lg border border-border/70 bg-background px-2 text-xs text-foreground focus:outline-none"
+                              >
+                                <option value={5}>5</option>
+                                <option value={10}>10</option>
+                                <option value={25}>25</option>
+                                <option value={50}>50</option>
+                              </select>
+                            </label>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={currentPage <= 1}
+                              onClick={() => setStudentPage((p) => Math.max(1, p - 1))}
+                              className="h-8 px-2.5 rounded-lg text-xs"
+                            >
+                              <ChevronLeft className="w-3.5 h-3.5 mr-1" />
+                              Prev
+                            </Button>
+                            <span className="px-2 tabular-nums font-medium text-foreground">
+                              Page {currentPage} of {totalPages}
+                            </span>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={currentPage >= totalPages}
+                              onClick={() => setStudentPage((p) => Math.min(totalPages, p + 1))}
+                              className="h-8 px-2.5 rounded-lg text-xs"
+                            >
+                              Next
+                              <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </Card>
+                  </div>
+                );
+              })()}
             </div>
           </>
         ) : (
