@@ -1,5 +1,9 @@
 import axios from 'axios';
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+
+const parsedIdleMinutes = Number(import.meta.env.VITE_IDLE_TIMEOUT_MINUTES);
+const IDLE_TIMEOUT_MS =
+  (Number.isFinite(parsedIdleMinutes) && parsedIdleMinutes > 0 ? parsedIdleMinutes : 30) * 60 * 1000;
 
 axios.defaults.withCredentials = true;
 
@@ -29,6 +33,7 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState(getStoredViewMode);
+  const lastActivityRef = useRef(Date.now());
 
   useEffect(() => {
     // Remove any legacy token left in localStorage from older versions
@@ -36,6 +41,32 @@ export const AuthProvider = ({ children }) => {
       localStorage.removeItem('token');
     } catch {}
     fetchUserProfile();
+
+    // Auto-clear session when the JWT expires and any API call returns 401
+    const interceptorId = axios.interceptors.response.use(
+      (response) => response,
+      (error) => {
+        const status = error?.response?.status;
+        const url = String(error?.config?.url || '');
+        const isAuthAction =
+          url.includes('/api/auth/login') ||
+          url.includes('/api/auth/register') ||
+          url.includes('/api/auth/logout');
+        if (status === 401 && !isAuthAction) {
+          try {
+            localStorage.removeItem('csms_view_mode');
+          } catch {}
+          axios.defaults.headers.common['x-csms-view'] = 'student';
+          setViewMode('student');
+          setUser(null);
+        }
+        return Promise.reject(error);
+      }
+    );
+
+    return () => {
+      axios.interceptors.response.eject(interceptorId);
+    };
   }, []);
 
   const fetchUserProfile = async () => {
@@ -92,7 +123,7 @@ export const AuthProvider = ({ children }) => {
     return nextMode;
   };
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     try {
       await axios.post('/api/auth/logout');
     } catch {
@@ -105,7 +136,37 @@ export const AuthProvider = ({ children }) => {
       setViewMode('student');
       setUser(null);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!user) return undefined;
+
+    lastActivityRef.current = Date.now();
+    const markActivity = () => {
+      lastActivityRef.current = Date.now();
+    };
+    const checkIdle = () => {
+      if (Date.now() - lastActivityRef.current >= IDLE_TIMEOUT_MS) {
+        logout();
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        checkIdle();
+      }
+    };
+
+    const events = ['mousedown', 'keydown', 'touchstart', 'scroll', 'mousemove'];
+    events.forEach((evt) => window.addEventListener(evt, markActivity, { passive: true }));
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    const intervalId = window.setInterval(checkIdle, 30 * 1000);
+
+    return () => {
+      events.forEach((evt) => window.removeEventListener(evt, markActivity));
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.clearInterval(intervalId);
+    };
+  }, [user, logout]);
 
   const value = {
     user,

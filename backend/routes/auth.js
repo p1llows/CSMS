@@ -15,6 +15,22 @@ const {
 
 const router = express.Router();
 
+const DURATION_UNITS_MS = { s: 1000, m: 60 * 1000, h: 60 * 60 * 1000, d: 24 * 60 * 60 * 1000 };
+
+/**
+ * Parse a JWT duration string (e.g. "4h", "30m", "1d", or numeric seconds) into milliseconds
+ * so the auth cookie maxAge stays in sync with JWT_EXPIRES_IN.
+ */
+function parseDurationMs(raw, fallbackMs) {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return raw * 1000;
+  const trimmed = String(raw || '').trim().toLowerCase();
+  if (!trimmed) return fallbackMs;
+  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
+  const match = trimmed.match(/^(\d+)\s*([smhd])$/);
+  if (!match) return fallbackMs;
+  return Number(match[1]) * DURATION_UNITS_MS[match[2]];
+}
+
 const contactAdminLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5,
@@ -63,17 +79,18 @@ router.post('/login', async (req, res) => {
       return res.status(500).json({ error: 'Server misconfiguration: JWT secret missing' });
     }
 
+    const jwtExpiresIn = process.env.JWT_EXPIRES_IN || '4h';
     const token = jwt.sign(
       { userId: user.id, role: user.role },
       process.env.JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
+      { expiresIn: jwtExpiresIn }
     );
 
     res.cookie('token', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'strict',
-      maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+      maxAge: parseDurationMs(jwtExpiresIn, 4 * 60 * 60 * 1000)
     });
 
     const baseRole = (user.role || '').toUpperCase();
