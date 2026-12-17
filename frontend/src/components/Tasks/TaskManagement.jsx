@@ -138,14 +138,37 @@ const TaskManagement = () => {
     try { window.dispatchEvent(new Event('tasks:refresh')); } catch {}
   }, [activeTab, role, myApplications]);
 
-  // Ensure correct default tab after user loads
+  // Ensure correct default tab after user loads (or jump to notification target tab)
   useEffect(() => {
     if (!user) return;
+    const validTabs = role === 'STUDENT'
+      ? ['available', 'applications', 'mytasks']
+      : ['all', 'available', 'applications'];
+
+    let targetTab = null;
+    try {
+      const stored = sessionStorage.getItem('csms_tasks_target_tab');
+      if (stored && validTabs.includes(stored)) {
+        targetTab = stored;
+        sessionStorage.removeItem('csms_tasks_target_tab');
+      }
+    } catch {}
+
     setActiveTab(prev => {
-      if (role === 'STUDENT' && ['available', 'applications', 'mytasks'].includes(prev)) return prev;
-      if (role !== 'STUDENT' && ['all', 'available', 'applications'].includes(prev)) return prev;
+      if (targetTab) return targetTab;
+      if (validTabs.includes(prev)) return prev;
       return role === 'STUDENT' ? 'available' : 'all';
     });
+
+    const onFocusTab = (e) => {
+      const next = e?.detail;
+      if (next && validTabs.includes(next)) {
+        try { sessionStorage.removeItem('csms_tasks_target_tab'); } catch {}
+        setActiveTab(next);
+      }
+    };
+    window.addEventListener('tasks:focus-tab', onFocusTab);
+    return () => window.removeEventListener('tasks:focus-tab', onFocusTab);
   }, [role, user]);
 
   const fetchTasks = async () => {

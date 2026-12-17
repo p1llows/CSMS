@@ -23,6 +23,7 @@ import { cn, getInitials } from '../../lib/utils';
 const Sidebar = ({ activeTab, setActiveTab }) => {
   const { user, logout } = useAuth();
   const [taskBadge, setTaskBadge] = useState(0);
+  const [taskBadgeTab, setTaskBadgeTab] = useState('applications');
   const SEEN_KEY = 'task_seen_student_apps_v2';
 
   const formatDisplayName = (u) => {
@@ -72,18 +73,21 @@ const Sidebar = ({ activeTab, setActiveTab }) => {
           const list = Array.isArray(res.data) ? res.data : [];
           const seenMap = loadSeenMap();
           const updated = list.filter(a => ['approved','rejected','completed'].includes((a.status || '').toLowerCase()));
-          const unseenCount = updated.reduce((acc, a) => {
+          const unseenList = updated.filter((a) => {
             const key = String(a.id);
             const seenVal = Number(seenMap[key] || 0);
             const updatedAtMs = a.updated_at ? Date.parse(a.updated_at) : 0;
-            return acc + (seenVal === updatedAtMs ? 0 : 1);
-          }, 0);
-          setTaskBadge(unseenCount);
+            return seenVal !== updatedAtMs;
+          });
+          setTaskBadge(unseenList.length);
+          const hasRejected = unseenList.some((a) => (a.status || '').toLowerCase() === 'rejected');
+          setTaskBadgeTab(hasRejected ? 'applications' : 'mytasks');
         } else {
           const res = await axios.get('/api/tasks/applications');
           const list = Array.isArray(res.data) ? res.data : [];
           const cnt = list.filter(a => (a.status || '').toLowerCase() === 'pending').length;
           setTaskBadge(cnt);
+          setTaskBadgeTab('applications');
         }
       } catch (e) {
         setTaskBadge(0);
@@ -203,14 +207,27 @@ const Sidebar = ({ activeTab, setActiveTab }) => {
                     'hover:bg-white/15 hover:text-white',
                     isActive && 'bg-primary-100 text-primary-800 hover:bg-primary-100/90 hover:text-primary-800 dark:bg-primary-200/90 dark:text-primary-900 dark:hover:bg-primary-200 dark:hover:text-primary-900 font-semibold shadow-sm'
                   )}
-                  onClick={() => { setActiveTab(item.id); }}
+                  onClick={() => {
+                    if (item.id === 'tasks' && taskBadge > 0) {
+                      try { sessionStorage.setItem('csms_tasks_target_tab', taskBadgeTab); } catch {}
+                      try { window.dispatchEvent(new CustomEvent('tasks:focus-tab', { detail: taskBadgeTab })); } catch {}
+                    }
+                    setActiveTab(item.id);
+                  }}
                 >
                   <Icon className="w-4 h-4 mr-3 shrink-0" />
                   <span className="flex-1 text-left truncate">{item.label}</span>
                   {item.id === 'tasks' && taskBadge > 0 && (
                     <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        try { sessionStorage.setItem('csms_tasks_target_tab', taskBadgeTab); } catch {}
+                        try { window.dispatchEvent(new CustomEvent('tasks:focus-tab', { detail: taskBadgeTab })); } catch {}
+                        setActiveTab('tasks');
+                      }}
+                      title="View notification"
                       className={cn(
-                        'ml-auto inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-semibold',
+                        'ml-auto inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-semibold cursor-pointer',
                         isActive ? 'bg-[#E91E63] text-white' : 'bg-white/25 text-white'
                       )}
                     >
