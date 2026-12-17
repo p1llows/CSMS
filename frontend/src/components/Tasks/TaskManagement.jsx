@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { Plus, Users, Clock, MapPin, Calendar, CheckCircle, X, Edit, Trash2, ClipboardList } from 'lucide-react';
+import { Plus, Users, Clock, MapPin, Calendar, CheckCircle, X, Edit, Trash2, ClipboardList, ChevronDown, ChevronUp } from 'lucide-react';
 import React, { useState, useEffect } from 'react';
 
 import {
@@ -543,7 +543,7 @@ const TaskManagement = () => {
           <DialogHeader>
             <DialogTitle>Log Completed Task</DialogTitle>
             <DialogDescription>
-              Submit a task you already completed for a teacher to verify and credit your service hours.
+              Submit a task you already completed for a teacher, SBO officer, or staff to verify and credit your service hours.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSubmit} className="space-y-3.5">
@@ -565,14 +565,14 @@ const TaskManagement = () => {
               </div>
 
               <div className="sm:col-span-2">
-                <Label className="mb-1 inline-block">Supervising Teacher</Label>
+                <Label className="mb-1 inline-block">Supervisor (Teacher / SBO)</Label>
                 <select
                   value={formData.supervisorId}
                   onChange={(e) => setFormData({ ...formData, supervisorId: e.target.value })}
                   required
                   className="h-10 w-full rounded-md border border-input bg-background text-foreground px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <option value="">Select teacher / staff...</option>
+                  <option value="">Select teacher, SBO, or staff...</option>
                   {supervisors.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name} ({s.role})
@@ -584,10 +584,10 @@ const TaskManagement = () => {
 
               {formData.supervisorId === '__other__' && (
                 <div className="sm:col-span-2">
-                  <Label className="mb-1 inline-block">Teacher Name</Label>
+                  <Label className="mb-1 inline-block">Supervisor Name</Label>
                   <Input
                     type="text"
-                    placeholder="Enter teacher's full name"
+                    placeholder="Enter supervisor's full name"
                     value={formData.supervisorName}
                     onChange={(e) => setFormData({ ...formData, supervisorName: e.target.value })}
                     required
@@ -1164,6 +1164,10 @@ const TaskManagement = () => {
                             {col.empty}
                           </CardContent>
                         </Card>
+                      ) : col.key === 'completed' ? (
+                        groupCompletedApplications(items).map((group) => (
+                          <CompletedTaskGroupCard key={group.key} group={group} />
+                        ))
                       ) : (
                         items.map((app) => (
                           <AdminApplicationCard key={app.id} app={app} onUpdate={updateApplicationStatus} readOnly={isArchivedView} />
@@ -1374,7 +1378,7 @@ const AdminApplicationCard = ({ app, onUpdate, readOnly = false }) => {
           </div>
           {app.is_impromptu && app.supervisor_name && (
             <div className="truncate">
-              Teacher: <span className="font-medium text-foreground">{app.supervisor_name}</span>
+              Supervisor: <span className="font-medium text-foreground">{app.supervisor_name}</span>
             </div>
           )}
         </div>
@@ -1425,6 +1429,112 @@ const AdminApplicationCard = ({ app, onUpdate, readOnly = false }) => {
             </div>
           )}
         </div>
+      </CardContent>
+    </Card>
+  );
+};
+
+const groupCompletedApplications = (items) => {
+  const groups = new Map();
+  for (const app of items) {
+    const key = app.is_impromptu
+      ? `impromptu:${String(app.title || '').trim().toLowerCase()}|${String(app.supervisor_name || '').trim().toLowerCase()}`
+      : `task:${app.task_id || app.title}`;
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key,
+        title: app.title,
+        description: app.description,
+        is_impromptu: Boolean(app.is_impromptu),
+        supervisor_name: app.supervisor_name,
+        apps: [],
+      });
+    }
+    groups.get(key).apps.push(app);
+  }
+  return Array.from(groups.values());
+};
+
+const CompletedTaskGroupCard = ({ group }) => {
+  const [expanded, setExpanded] = useState(false);
+  const { title, description, is_impromptu, supervisor_name, apps } = group;
+  const hoursValues = apps.map((a) => Number(a.hours_rendered ?? a.hours_offered ?? 0));
+  const sameHours = hoursValues.every((h) => h === hoursValues[0]);
+  const hoursSummary = sameHours ? `${hoursValues[0]}h` : 'varied hrs';
+
+  return (
+    <Card className="flex flex-col overflow-hidden rounded-2xl border border-border/60 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.03)] dark:shadow-none">
+      <CardContent className="p-4 sm:p-5 flex flex-col gap-2.5">
+        <div className="flex justify-between items-start gap-2">
+          <h3 className="text-sm sm:text-base font-semibold text-foreground line-clamp-2" title={title}>
+            {title}
+          </h3>
+          <span className="px-2 py-0.5 text-[11px] font-medium rounded-full shrink-0 bg-blue-100 text-blue-800 dark:bg-blue-500/15 dark:text-blue-400">
+            Completed
+          </span>
+        </div>
+
+        {is_impromptu && description && (
+          <p className="text-xs text-muted-foreground line-clamp-2">{description}</p>
+        )}
+
+        {(is_impromptu || supervisor_name) && (
+          <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs text-muted-foreground">
+            {supervisor_name ? (
+              <span className="truncate">
+                Supervisor: <span className="font-medium text-foreground">{supervisor_name}</span>
+              </span>
+            ) : <span />}
+            {is_impromptu && (
+              <span className="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-primary/15 text-primary shrink-0">
+                Student-Logged
+              </span>
+            )}
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setExpanded((prev) => !prev)}
+          className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-border/70 bg-muted/40 hover:bg-muted/70 text-xs font-medium text-foreground transition-colors cursor-pointer"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <Users className="w-3.5 h-3.5 text-primary shrink-0" />
+            <span>
+              {apps.length} {apps.length === 1 ? 'student' : 'students'} · {hoursSummary}
+            </span>
+          </span>
+          <span className="inline-flex items-center gap-1 text-muted-foreground shrink-0">
+            {expanded ? (
+              <>Hide <ChevronUp className="w-3.5 h-3.5" /></>
+            ) : (
+              <>Show <ChevronDown className="w-3.5 h-3.5" /></>
+            )}
+          </span>
+        </button>
+
+        {expanded && (
+          <div className="max-h-48 overflow-y-auto divide-y divide-border/60 rounded-xl border border-border/60 bg-background px-3">
+            {apps.map((a) => {
+              const hrs = Number(a.hours_rendered ?? a.hours_offered ?? 0);
+              return (
+                <div key={a.id} className="py-2 flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0 truncate">
+                    <span className="font-medium text-foreground">
+                      {a.first_name} {a.last_name}
+                    </span>
+                    <span className="text-muted-foreground ml-1">
+                      ({a.student_id || 'N/A'})
+                    </span>
+                  </div>
+                  <span className="shrink-0 font-mono text-emerald-600 dark:text-emerald-400 font-medium tabular-nums">
+                    {hrs}h
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </CardContent>
     </Card>
   );

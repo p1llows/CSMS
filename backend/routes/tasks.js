@@ -1,6 +1,6 @@
 const express = require('express');
 const db = require('../config/database');
-const { authenticateToken, requireAdminOrFaculty } = require('../middleware/auth');
+const { authenticateToken, requireAdminOrFaculty, ensureSboColumn } = require('../middleware/auth');
 const { paginationSchema } = require('../utils/validation');
 const { logActivity } = require('../utils/activityLogger');
 const { DEFAULT_POLICIES, getSetting } = require('../utils/appSettings');
@@ -109,21 +109,26 @@ router.get('/', authenticateToken, async (req, res) => {
   }
 });
 
-// Get supervisors (Faculty & Admin) for student task logging
+// Get supervisors (Faculty, Admin & SBO Officers) for student task logging
 router.get('/supervisors', authenticateToken, async (req, res) => {
   try {
+    await ensureSboColumn();
     const result = await db.query(
-      `SELECT id, first_name, last_name, role
+      `SELECT id, first_name, last_name, role, COALESCE(is_sbo, false) AS is_sbo
        FROM users
-       WHERE LOWER(role) IN ('faculty', 'admin')
+       WHERE LOWER(role) IN ('faculty', 'admin') OR COALESCE(is_sbo, false) = true
        ORDER BY last_name ASC, first_name ASC`
     );
     res.json(
-      result.rows.map((u) => ({
-        id: u.id,
-        name: [u.first_name, u.last_name].filter(Boolean).join(' ').trim() || 'Staff',
-        role: (u.role || '').toUpperCase(),
-      }))
+      result.rows.map((u) => {
+        const baseRole = (u.role || '').toUpperCase();
+        const displayRole = u.is_sbo && baseRole === 'STUDENT' ? 'SBO' : baseRole;
+        return {
+          id: u.id,
+          name: [u.first_name, u.last_name].filter(Boolean).join(' ').trim() || 'Staff',
+          role: displayRole,
+        };
+      })
     );
   } catch (error) {
     console.error('Get supervisors error:', error);
@@ -183,8 +188,10 @@ router.post('/impromptu', authenticateToken, async (req, res) => {
   let resolvedSupervisorName = (supervisorName || '').toString().trim() || null;
 
   if (supervisorId) {
+    await ensureSboColumn();
     const supRes = await db.query(
-      `SELECT id, first_name, last_name FROM users WHERE id = $1 AND LOWER(role) IN ('faculty', 'admin')`,
+      `SELECT id, first_name, last_name FROM users
+       WHERE id = $1 AND (LOWER(role) IN ('faculty', 'admin') OR COALESCE(is_sbo, false) = true)`,
       [Number(supervisorId)]
     );
     if (!supRes.rows[0]) {

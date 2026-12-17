@@ -95,8 +95,9 @@ const StudentDashboard = ({ onNavigate }) => {
     dashboardData || {};
   const rendered = Number(serviceHours?.rendered || 0);
   const penalty = Number(serviceHours?.penalty || 0);
-  const remaining = penalty - rendered;
-  const progressPct = penalty > 0 ? Math.min(100, Math.round((rendered / penalty) * 100)) : 0;
+  const remaining = Math.max(0, penalty - rendered);
+  const extraHours = Math.max(0, rendered - penalty);
+  const progressPct = penalty > 0 ? Math.min(100, Math.round((rendered / penalty) * 100)) : rendered > 0 ? 100 : 0;
 
   const recentAttendanceSorted = (recentAttendance || []).slice().sort((a, b) => {
     const da = a?.event_date ? new Date(a.event_date) : new Date(0);
@@ -215,7 +216,11 @@ const StudentDashboard = ({ onNavigate }) => {
               <span className="text-sm sm:text-base font-normal opacity-80 ml-1">hrs</span>
             </p>
             <p className="mt-1 text-[11px] sm:text-xs text-muted-foreground">
-              {remaining <= 0 ? 'All cleared' : 'Hours to complete'}
+              {remaining > 0
+                ? 'Hours to complete'
+                : extraHours > 0
+                ? `All cleared (+${extraHours}h extra)`
+                : 'All cleared'}
             </p>
           </CardContent>
         </Card>
