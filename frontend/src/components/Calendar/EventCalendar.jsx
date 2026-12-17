@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { format, isSameDay, startOfMonth, endOfMonth, startOfWeek, endOfWeek, addDays, isSameMonth, subMonths, addMonths } from 'date-fns';
-import { Plus, Edit, Trash2, MapPin, Clock, Calendar } from 'lucide-react';
+import { Plus, Edit, Trash2, MapPin, Clock, Calendar, Eye } from 'lucide-react';
 import React, { useState, useEffect, useMemo } from 'react';
 
 import {
@@ -41,6 +41,7 @@ const EventCalendar = () => {
   const [selectedDateEvents, setSelectedDateEvents] = useState([]);
   const [showEventModal, setShowEventModal] = useState(false);
   const [editingEvent, setEditingEvent] = useState(null);
+  const [viewingEvent, setViewingEvent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showDelete, setShowDelete] = useState(false);
   const [eventToDelete, setEventToDelete] = useState(null);
@@ -74,7 +75,22 @@ const EventCalendar = () => {
         limit: 1000
       };
       const response = await axios.get('/api/events', { params });
-      setEvents(response.data);
+      const loadedEvents = response.data || [];
+      setEvents(loadedEvents);
+
+      try {
+        const rawFocus = sessionStorage.getItem('csms_focus_event');
+        if (rawFocus) {
+          sessionStorage.removeItem('csms_focus_event');
+          const { id, event_date } = JSON.parse(rawFocus);
+          const matched = loadedEvents.find((ev) => String(ev.id) === String(id));
+          const targetDate = matched?.event_date || event_date;
+          if (targetDate) {
+            const parsed = parseLocalDate(targetDate);
+            if (!Number.isNaN(parsed.getTime())) setDate(parsed);
+          }
+        }
+      } catch {}
     } catch (error) {
       console.error('Failed to fetch events:', error);
     } finally {
@@ -605,6 +621,7 @@ const EventCalendar = () => {
                                       setShowEventModal(true);
                                     } else {
                                       setDate(dayDate);
+                                      setViewingEvent(ev);
                                     }
                                   }}
                                   className="w-full text-left text-[11px] font-medium truncate px-2 py-0.5 rounded-md bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground transition-colors"
@@ -686,29 +703,40 @@ const EventCalendar = () => {
                           )}
                         </div>
                       </div>
-                      {user?.role !== 'STUDENT' && (
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            disabled={isArchivedView}
-                            onClick={() => {
-                              setEditingEvent(event);
-                              setShowEventModal(true);
-                            }}
-                            className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-muted transition-colors disabled:opacity-40 disabled:pointer-events-none"
-                            aria-label="Edit event"
-                          >
-                            <Edit className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            disabled={isArchivedView}
-                            onClick={() => { setEventToDelete(event); setShowDelete(true); }}
-                            className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-40 disabled:pointer-events-none"
-                            aria-label="Delete event"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setViewingEvent(event)}
+                          className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-muted transition-colors"
+                          aria-label="View event details"
+                          title="View details"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        {user?.role !== 'STUDENT' && (
+                          <>
+                            <button
+                              disabled={isArchivedView}
+                              onClick={() => {
+                                setEditingEvent(event);
+                                setShowEventModal(true);
+                              }}
+                              className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-muted transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                              aria-label="Edit event"
+                            >
+                              <Edit className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              disabled={isArchivedView}
+                              onClick={() => { setEventToDelete(event); setShowDelete(true); }}
+                              className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                              aria-label="Delete event"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -849,7 +877,7 @@ const EventCalendar = () => {
                     return (
                       <div
                         key={e.id}
-                        onClick={() => setDate(evDate)}
+                        onClick={() => { setDate(evDate); setViewingEvent(e); }}
                         className="py-3.5 first:pt-0 last:pb-0 space-y-1.5 cursor-pointer"
                       >
                         <div className="flex items-start justify-between gap-2">
@@ -885,31 +913,42 @@ const EventCalendar = () => {
                             <span>{format(evDate, 'MMM dd, yyyy')}{e.start_time ? ` · ${e.start_time}${e.end_time ? `–${e.end_time}` : ''}` : ''}</span>
                             {e.location && <span className="truncate">{e.location}</span>}
                           </div>
-                          {user?.role !== 'STUDENT' && (
-                            <div className="inline-flex items-center gap-1" onClick={(ev) => ev.stopPropagation()}>
-                              <button
-                                type="button"
-                                disabled={isArchivedView}
-                                onClick={() => {
-                                  setEditingEvent(e);
-                                  setShowEventModal(true);
-                                }}
-                                className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-muted transition-colors disabled:opacity-40 disabled:pointer-events-none"
-                                aria-label="Edit event"
-                              >
-                                <Edit className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isArchivedView}
-                                onClick={() => { setEventToDelete(e); setShowDelete(true); }}
-                                className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-40 disabled:pointer-events-none"
-                                aria-label="Delete event"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          )}
+                          <div className="inline-flex items-center gap-1" onClick={(ev) => ev.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => setViewingEvent(e)}
+                              className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-muted transition-colors"
+                              aria-label="View event details"
+                              title="View details"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            {user?.role !== 'STUDENT' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isArchivedView}
+                                  onClick={() => {
+                                    setEditingEvent(e);
+                                    setShowEventModal(true);
+                                  }}
+                                  className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-muted transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                                  aria-label="Edit event"
+                                >
+                                  <Edit className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isArchivedView}
+                                  onClick={() => { setEventToDelete(e); setShowDelete(true); }}
+                                  className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                                  aria-label="Delete event"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
@@ -933,11 +972,9 @@ const EventCalendar = () => {
                       <th className="py-2.5 px-4 text-left text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
                         Status
                       </th>
-                      {user?.role !== 'STUDENT' && (
-                        <th className="py-2.5 pl-4 text-right text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-                          Actions
-                        </th>
-                      )}
+                      <th className="py-2.5 pl-4 text-right text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                        Actions
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/60">
@@ -947,7 +984,7 @@ const EventCalendar = () => {
                       return (
                         <tr
                           key={e.id}
-                          onClick={() => setDate(evDate)}
+                          onClick={() => { setDate(evDate); setViewingEvent(e); }}
                           className="hover:bg-muted/35 transition-colors cursor-pointer"
                         >
                           <td className="py-3.5 pr-4">
@@ -989,36 +1026,47 @@ const EventCalendar = () => {
                               {isUpcoming ? 'Upcoming' : 'Past'}
                             </span>
                           </td>
-                          {user?.role !== 'STUDENT' && (
-                            <td
-                              className="py-3.5 pl-4 whitespace-nowrap text-right"
-                              onClick={(ev) => ev.stopPropagation()}
-                            >
-                              <div className="inline-flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  disabled={isArchivedView}
-                                  onClick={() => {
-                                    setEditingEvent(e);
-                                    setShowEventModal(true);
-                                  }}
-                                  className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-muted transition-colors disabled:opacity-40 disabled:pointer-events-none"
-                                  aria-label="Edit event"
-                                >
-                                  <Edit className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isArchivedView}
-                                  onClick={() => { setEventToDelete(e); setShowDelete(true); }}
-                                  className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-40 disabled:pointer-events-none"
-                                  aria-label="Delete event"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          )}
+                          <td
+                            className="py-3.5 pl-4 whitespace-nowrap text-right"
+                            onClick={(ev) => ev.stopPropagation()}
+                          >
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setViewingEvent(e)}
+                                className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-muted transition-colors"
+                                aria-label="View event details"
+                                title="View details"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                              </button>
+                              {user?.role !== 'STUDENT' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={isArchivedView}
+                                    onClick={() => {
+                                      setEditingEvent(e);
+                                      setShowEventModal(true);
+                                    }}
+                                    className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-muted transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                                    aria-label="Edit event"
+                                  >
+                                    <Edit className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isArchivedView}
+                                    onClick={() => { setEventToDelete(e); setShowDelete(true); }}
+                                    className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                                    aria-label="Delete event"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </td>
                         </tr>
                       );
                     })}
@@ -1032,6 +1080,136 @@ const EventCalendar = () => {
       </Card>
 
       {showEventModal && <EventModal />}
+
+      {/* Event Details Modal */}
+      <Dialog open={Boolean(viewingEvent)} onOpenChange={(open) => { if (!open) setViewingEvent(null); }}>
+        <DialogContent className="sm:max-w-lg">
+          {viewingEvent && (() => {
+            const evDate = parseLocalDate(viewingEvent.event_date);
+            const todayStart = new Date();
+            todayStart.setHours(0, 0, 0, 0);
+            const isUpcoming = evDate >= todayStart;
+            const isMulti = viewingEvent.is_multi_session ?? (viewingEvent.type !== 'FRC');
+
+            return (
+              <>
+                <DialogHeader>
+                  <div className="flex flex-wrap items-center gap-2 mb-1">
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-muted text-muted-foreground">
+                      {viewingEvent.type}
+                    </span>
+                    <span
+                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium ${
+                        isUpcoming
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                          : 'bg-muted text-muted-foreground'
+                      }`}
+                    >
+                      {isUpcoming ? 'Upcoming' : 'Past'}
+                    </span>
+                  </div>
+                  <DialogTitle className="text-lg">{viewingEvent.name}</DialogTitle>
+                  <DialogDescription>
+                    Full details and attendance rules for this event.
+                  </DialogDescription>
+                </DialogHeader>
+
+                <div className="space-y-4 pt-1 text-sm">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-border/60 bg-muted/25 p-3.5">
+                    <div className="flex items-start gap-2.5">
+                      <Calendar className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                      <div>
+                        <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Date</p>
+                        <p className="font-medium text-foreground">{format(evDate, 'MMMM dd, yyyy')}</p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-2.5">
+                      <Clock className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                      <div>
+                        <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Time</p>
+                        <p className="font-medium text-foreground tabular-nums">
+                          {viewingEvent.start_time
+                            ? `${viewingEvent.start_time}${viewingEvent.end_time ? ` – ${viewingEvent.end_time}` : ''}`
+                            : 'All day'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-2.5 sm:col-span-2">
+                      <MapPin className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                      <div>
+                        <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Location</p>
+                        <p className="font-medium text-foreground">{viewingEvent.location || 'No location specified'}</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-border/60 p-3.5 space-y-2">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Attendance &amp; Penalty
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      {viewingEvent.is_mandatory === false ? (
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-medium">
+                          {Number(viewingEvent.deduction_hours || 0) > 0
+                            ? `Optional · Deduction: -${viewingEvent.deduction_hours}h`
+                            : 'Optional (no penalty)'}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-rose-500/10 text-rose-700 dark:text-rose-400 font-medium tabular-nums">
+                          Mandatory · Penalty: {viewingEvent.penalty_hours || 0}h
+                          {isMulti && viewingEvent.allow_half_credit ? ' (½ day credit)' : ''}
+                        </span>
+                      )}
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-muted text-muted-foreground font-medium">
+                        {isMulti ? 'Multi-session (AM / PM)' : 'Single session'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Description
+                    </p>
+                    <div className="rounded-xl border border-border/60 bg-background p-3.5 text-sm text-foreground whitespace-pre-wrap leading-relaxed min-h-[72px]">
+                      {viewingEvent.description?.trim() || 'No description provided.'}
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-2">
+                    {user?.role !== 'STUDENT' && !isArchivedView && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="rounded-full px-4"
+                        onClick={() => {
+                          const target = viewingEvent;
+                          setViewingEvent(null);
+                          setEditingEvent(target);
+                          setShowEventModal(true);
+                        }}
+                      >
+                        <Edit className="w-3.5 h-3.5 mr-1.5" />
+                        Edit Event
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="rounded-full px-5"
+                      onClick={() => setViewingEvent(null)}
+                    >
+                      Close
+                    </Button>
+                  </div>
+                </div>
+              </>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
 
       {/* Delete Confirmation */}
       <AlertDialog open={showDelete} onOpenChange={(o) => { setShowDelete(o); if (!o) setEventToDelete(null); }}>

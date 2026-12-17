@@ -104,6 +104,17 @@ const StudentDashboard = ({ onNavigate }) => {
     return db - da;
   });
 
+  const handleOpenRecentEvent = (record) => {
+    if (!onNavigate || !record) return;
+    try {
+      sessionStorage.setItem(
+        'csms_focus_event',
+        JSON.stringify({ id: record.id, event_date: record.event_date })
+      );
+    } catch {}
+    onNavigate('calendar');
+  };
+
   const cardClass =
     'rounded-2xl border border-border/60 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.03)] dark:shadow-none';
 
@@ -340,7 +351,11 @@ const StudentDashboard = ({ onNavigate }) => {
                 const Icon = isPresent ? CheckCircle : XCircle;
                 const label = isPresent ? 'Present' : isAbsent ? 'Absent' : 'Unknown';
                 return (
-                  <div key={record.id} className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                  <div
+                    key={record.id}
+                    onClick={() => handleOpenRecentEvent(record)}
+                    className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3 cursor-pointer hover:bg-muted/30 rounded-lg px-1 -mx-1 transition-colors"
+                  >
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-foreground truncate">{record.event_name}</p>
                       <p className="text-xs text-muted-foreground tabular-nums mt-0.5">
@@ -377,7 +392,11 @@ const StudentDashboard = ({ onNavigate }) => {
               <tbody className="divide-y divide-border/70">
                 {recentAttendanceSorted?.length > 0 ? (
                   recentAttendanceSorted.map((record) => (
-                    <tr key={record.id} className="hover:bg-muted/30 transition-colors">
+                    <tr
+                      key={record.id}
+                      onClick={() => handleOpenRecentEvent(record)}
+                      className="hover:bg-muted/30 transition-colors cursor-pointer"
+                    >
                       <td className="py-3.5 pr-4 whitespace-nowrap">
                         <div className="text-sm font-medium text-foreground">{record.event_name}</div>
                         <div className="text-xs text-muted-foreground">{record.type}</div>
