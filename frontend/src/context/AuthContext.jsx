@@ -33,7 +33,9 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState(getStoredViewMode);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const lastActivityRef = useRef(Date.now());
+  const clearSessionExpired = useCallback(() => setSessionExpired(false), []);
 
   useEffect(() => {
     // Remove any legacy token left in localStorage from older versions
@@ -53,6 +55,9 @@ export const AuthProvider = ({ children }) => {
           url.includes('/api/auth/register') ||
           url.includes('/api/auth/logout');
         if (status === 401 && !isAuthAction) {
+          if (!url.includes('/api/auth/profile')) {
+            setSessionExpired(true);
+          }
           try {
             localStorage.removeItem('csms_view_mode');
           } catch {}
@@ -87,6 +92,7 @@ export const AuthProvider = ({ children }) => {
 
   const login = async (email, password) => {
     try {
+      setSessionExpired(false);
       const response = await axios.post('/api/auth/login', { email, password });
       const { user: userData } = response.data;
       setUser(userData ? { ...userData, role: String(userData.role || '').toUpperCase() } : null);
@@ -147,6 +153,7 @@ export const AuthProvider = ({ children }) => {
     };
     const checkIdle = () => {
       if (Date.now() - lastActivityRef.current >= IDLE_TIMEOUT_MS) {
+        setSessionExpired(true);
         logout();
       }
     };
@@ -175,7 +182,9 @@ export const AuthProvider = ({ children }) => {
     login,
     register,
     logout,
-    loading
+    loading,
+    sessionExpired,
+    clearSessionExpired
   };
 
   return (

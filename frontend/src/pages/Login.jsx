@@ -15,7 +15,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 const SHOW_CONTACT_ADMIN = false;
 
 const Login = () => {
-  const { login } = useAuth();
+  const { login, sessionExpired, clearSessionExpired } = useAuth();
   const [formData, setFormData] = useState({
     email: '',
     password: ''
@@ -511,6 +511,20 @@ const Login = () => {
                 </div>
               </div>
             </div>
+
+            {sessionExpired && (
+              <div className="flex items-center justify-between gap-2 bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 px-4 py-3 rounded-xl text-xs font-medium">
+                <span>Your session has expired. Please sign in again.</span>
+                <button
+                  type="button"
+                  onClick={clearSessionExpired}
+                  className="text-xs opacity-70 hover:opacity-100 shrink-0 cursor-pointer"
+                  aria-label="Dismiss session expired notice"
+                >
+                  ✕
+                </button>
+              </div>
+            )}
 
             {error && (
               <div className="bg-destructive/10 border border-destructive/30 text-destructive px-4 py-3 rounded-xl text-xs font-medium">
