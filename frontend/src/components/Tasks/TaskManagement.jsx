@@ -1164,9 +1164,9 @@ const TaskManagement = () => {
                             {col.empty}
                           </CardContent>
                         </Card>
-                      ) : col.key === 'completed' ? (
-                        groupCompletedApplications(items).map((group) => (
-                          <CompletedTaskGroupCard key={group.key} group={group} />
+                      ) : col.key === 'completed' || col.key === 'rejected' ? (
+                        groupApplicationsByTask(items).map((group) => (
+                          <GroupedApplicationCard key={group.key} group={group} status={col.key} />
                         ))
                       ) : (
                         items.map((app) => (
@@ -1434,7 +1434,7 @@ const AdminApplicationCard = ({ app, onUpdate, readOnly = false }) => {
   );
 };
 
-const groupCompletedApplications = (items) => {
+const groupApplicationsByTask = (items) => {
   const groups = new Map();
   for (const app of items) {
     const key = app.is_impromptu
@@ -1455,22 +1455,29 @@ const groupCompletedApplications = (items) => {
   return Array.from(groups.values());
 };
 
-const CompletedTaskGroupCard = ({ group }) => {
+const GroupedApplicationCard = ({ group, status }) => {
   const [expanded, setExpanded] = useState(false);
   const { title, description, is_impromptu, supervisor_name, apps } = group;
   const hoursValues = apps.map((a) => Number(a.hours_rendered ?? a.hours_offered ?? 0));
   const sameHours = hoursValues.every((h) => h === hoursValues[0]);
   const hoursSummary = sameHours ? `${hoursValues[0]}h` : 'varied hrs';
+  const isRejected = status === 'rejected';
 
   return (
     <Card className="flex flex-col overflow-hidden rounded-2xl border border-border/60 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.03)] dark:shadow-none">
-      <CardContent className="p-4 sm:p-5 flex flex-col gap-2.5">
+      <CardContent className={`p-4 sm:p-5 flex flex-col gap-2.5 min-h-[180px] ${expanded ? 'sm:min-h-[224px]' : 'sm:h-[224px]'}`}>
         <div className="flex justify-between items-start gap-2">
           <h3 className="text-sm sm:text-base font-semibold text-foreground line-clamp-2" title={title}>
             {title}
           </h3>
-          <span className="px-2 py-0.5 text-[11px] font-medium rounded-full shrink-0 bg-blue-100 text-blue-800 dark:bg-blue-500/15 dark:text-blue-400">
-            Completed
+          <span
+            className={`px-2 py-0.5 text-[11px] font-medium rounded-full shrink-0 capitalize ${
+              isRejected
+                ? 'bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-400'
+                : 'bg-blue-100 text-blue-800 dark:bg-blue-500/15 dark:text-blue-400'
+            }`}
+          >
+            {status}
           </span>
         </div>
 
@@ -1496,7 +1503,7 @@ const CompletedTaskGroupCard = ({ group }) => {
         <button
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
-          className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-border/70 bg-muted/40 hover:bg-muted/70 text-xs font-medium text-foreground transition-colors cursor-pointer"
+          className="mt-auto w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-border/70 bg-muted/40 hover:bg-muted/70 text-xs font-medium text-foreground transition-colors cursor-pointer"
         >
           <span className="inline-flex items-center gap-1.5">
             <Users className="w-3.5 h-3.5 text-primary shrink-0" />
@@ -1527,7 +1534,13 @@ const CompletedTaskGroupCard = ({ group }) => {
                       ({a.student_id || 'N/A'})
                     </span>
                   </div>
-                  <span className="shrink-0 font-mono text-emerald-600 dark:text-emerald-400 font-medium tabular-nums">
+                  <span
+                    className={`shrink-0 font-mono font-medium tabular-nums ${
+                      isRejected
+                        ? 'text-red-600 dark:text-red-400'
+                        : 'text-emerald-600 dark:text-emerald-400'
+                    }`}
+                  >
                     {hrs}h
                   </span>
                 </div>
